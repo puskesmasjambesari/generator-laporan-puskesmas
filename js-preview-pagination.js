@@ -1,8 +1,9 @@
 // ==========================================================================
-// Laporan Kegiatan Akreditasi Puskesmas Builder Pro v1.1 by Anwar Hidayat
-// Modul 3/4: Parser Blok Konten, Mesin Paginasi Multi-Orientasi, Render
-//            Kartu EP & Bukti Kode D, Tabel Capaian/Biaya/RTL, Grid Foto
-//            Anti-Terpotong, Sistem Zoom Preview & Auto-Highlight Sidebar
+// Laporan Kegiatan Akreditasi Puskesmas Builder Pro v2.0 by Anwar Hidayat
+// Modul 4/5: Parser Konten, Mesin Paginasi Multi-Orientasi 8 Bab (Termasuk
+//            Bab IV.1 Evaluasi 4+1 Dimensi, Bab IV.2 Evaluasi LP/LS, Bab V
+//            Smart Tool, Bab VII Closed-Loop RTL/TL, Grid Foto Anti-Terpotong),
+//            Sistem Zoom Preview & Auto-Highlight Sinkronisasi Sidebar
 // ==========================================================================
 
 var effectiveZoomScale = 1;
@@ -237,7 +238,7 @@ function paginateFlowBlocks(container, blocks, pageFactory) {
             }
         }
 
-        // TABEL (RINGKASAN PDCA, CAPAIAN, REALISASI BIAYA, RTL, & TABEL DINAMIS)
+        // TABEL (RINGKASAN, CAPAIAN, 4+1D, LP/LS, SMART TOOL, BIAYA, RTL, & DINAMIS)
         if (blk.isTable) {
             var cols = blk.cols || [];
             var rows = blk.rows || [];
@@ -486,7 +487,7 @@ function buildPengesahanPage(lap, idData, romanPageLabel) {
             '<tr><td style="font-weight:bold;">Realisasi Pembiayaan</td><td>:</td><td>' + escapeHtml(biayaText) + '</td></tr>' +
             '<tr><td style="font-weight:bold;">Tanggal Pengesahan</td><td>:</td><td>' + escapeHtml(formatTanggalIndo(lap.tanggal)) + '</td></tr>' +
         '</table>' +
-        '<p class="doc-para">Dokumen ' + escapeHtml(lap.docKind) + ' ini telah diperiksa kebenaran data, kesesuaiannya dengan Standar Akreditasi Puskesmas (KMK HK.01.07/MENKES/165/2023) serta Integrasi Layanan Primer (ILP), dan disahkan sebagai bukti dokumen resmi (Kode D) di lingkungan ' + escapeHtml(idData.puskesmas) + '.</p>' +
+        '<p class="doc-para">Dokumen ' + escapeHtml(lap.docKind) + ' ini telah diperiksa kebenaran data, konsistensi antar-bab, dan kesesuaiannya terhadap Standar Akreditasi Puskesmas (KMK HK.01.07/MENKES/165/2023), Integrasi Layanan Primer (ILP), serta peraturan perundang-undangan terkait, dan disahkan sebagai bukti dokumen resmi (Kode D) di lingkungan ' + escapeHtml(idData.puskesmas) + '.</p>' +
         buildSignatureGridHtml(lap, idData);
 
     return page;
@@ -543,7 +544,7 @@ function insertPaginatedTOCPages(container, insertBeforeNode, tocEntries, startR
 }
 
 // ==========================================================================
-// KOMPONEN MODUL KHUSUS LAPORAN (KARTU EP, RINGKASAN, CAPAIAN, BIAYA, RTL, FOTO)
+// KOMPONEN MODUL 8 BAB (EP CARD, RINGKASAN, CAPAIAN, 4+1D, LP/LS, TOOL, BIAYA, RTL, FOTO)
 // ==========================================================================
 
 function buildEpMappingCardBlock(lap) {
@@ -585,12 +586,12 @@ function buildEpMappingCardBlock(lap) {
 function buildRingkasanPDCABlock(lap) {
     var rk = lap.ringkasan || {};
     var rows = [
-        { cells: [{ text: '1. Dasar & Kesesuaian RPK/KAK (Plan)', className: 'ka-sum-aspect' }, { text: rk.dasar || '-' }] },
+        { cells: [{ text: '1. Dasar, Regulasi & RPK/KAK (Plan)', className: 'ka-sum-aspect' }, { text: rk.dasar || '-' }] },
         { cells: [{ text: '2. Pelaksanaan, Lokasi & LP/LS (Do)', className: 'ka-sum-aspect' }, { text: rk.pelaksanaan || '-' }] },
-        { cells: [{ text: '3. Realisasi Sasaran & Partisipasi', className: 'ka-sum-aspect' }, { text: rk.sasaran || '-' }] },
-        { cells: [{ text: '4. Capaian & Output Utama (Check/Study)', className: 'ka-sum-aspect' }, { text: rk.hasil || '-' }] },
-        { cells: [{ text: '5. Kendala & Akar Masalah', className: 'ka-sum-aspect' }, { text: rk.kendala || '-' }] },
-        { cells: [{ text: '6. RTL & Perbaikan Lanjut (Act)', className: 'ka-sum-aspect' }, { text: rk.rtl || '-' }] },
+        { cells: [{ text: '3. Sasaran & Ketepatan 4+1 Dimensi', className: 'ka-sum-aspect' }, { text: rk.sasaran || '-' }] },
+        { cells: [{ text: '4. Capaian & Hasil Tool (Check/Study)', className: 'ka-sum-aspect' }, { text: rk.hasil || '-' }] },
+        { cells: [{ text: '5. Kendala (Internal/LP/LS) & Akar', className: 'ka-sum-aspect' }, { text: rk.kendala || '-' }] },
+        { cells: [{ text: '6. RTL, Realisasi TL & Perubahan (Act)', className: 'ka-sum-aspect' }, { text: rk.rtl || '-' }] },
         { cells: [{ text: '7. Realisasi Biaya & Serapan', className: 'ka-sum-aspect' }, { text: rk.biaya || '-' }] }
     ];
 
@@ -643,7 +644,7 @@ function buildCapaianTableBlock(lap, forcedOrient) {
                 { text: 'RINGKASAN KETERCAPAIAN INDIKATOR', colSpan: 4, style: 'text-align:right;' },
                 { text: formatPercentID(sum.avgPct), className: 'cell-center' },
                 { text: sum.okCount + ' / ' + sum.total + ' Tercapai', className: 'cell-center' },
-                { text: sum.okCount === sum.total ? 'Seluruh indikator memenuhi target' : ((sum.total - sum.okCount) + ' indikator memerlukan RTL/PDSA') }
+                { text: sum.okCount === sum.total ? 'Seluruh indikator memenuhi target' : ((sum.total - sum.okCount) + ' indikator wajib RTL/PDSA di Bab VII') }
             ]
         });
     }
@@ -656,6 +657,104 @@ function buildCapaianTableBlock(lap, forcedOrient) {
         cols: cols,
         rows: bodyRows
     };
+}
+
+function buildEval4DTableBlock(lap, forcedOrient) {
+    var em = lap.eval4DModule;
+    if (!em || !em.enabled) return null;
+    var orient = normalizeOrientation(forcedOrient || em.orientation, false);
+    var rows = em.rows || [];
+    var cols = ['No', 'Dimensi Evaluasi', 'Rencana (KAK/RPK)', 'Realisasi Lapangan', 'Ketepatan', 'Kendala / Deviasi', 'Usulan Perubahan (Siklus Berikutnya)'];
+    var bodyRows = [];
+
+    for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var kt = (r.ketepatan || 'Tepat').trim();
+        var pillCls = (kt === 'Tepat') ? 'is-tercapai' : ((kt === 'Tidak Tepat') ? 'is-belum' : 'is-proses');
+        bodyRows.push({
+            rowAnchor: 'modul-eval4d-row-' + i,
+            cells: [
+                { text: String(i + 1), className: 'cell-center' },
+                { text: r.dimensi || '', style: 'font-weight:bold;' },
+                { text: r.rencana || '' },
+                { text: r.realisasi || '' },
+                { html: '<span class="doc-status-pill ' + pillCls + '">' + escapeHtml(kt) + '</span>', className: 'cell-center' },
+                { text: r.kendala || '' },
+                { text: r.usulanPerubahan || '' }
+            ]
+        });
+    }
+
+    return {
+        isTable: true,
+        anchorId: 'modul-eval4d',
+        orientation: orient,
+        tableTitle: (em.judul || 'Tabel 4.1 Evaluasi Ketepatan 4+1 Dimensi & Kemungkinan Perubahan').trim(),
+        cols: cols,
+        rows: bodyRows
+    };
+}
+
+function buildEvalLpLsTableBlock(lap, forcedOrient) {
+    var lm = lap.evalLpLsModule;
+    if (!lm || !lm.enabled) return null;
+    var orient = normalizeOrientation(forcedOrient || lm.orientation, false);
+    var rows = lm.rows || [];
+    var cols = ['No', 'Unsur / Instansi (LP/LS)', 'Peran Direncanakan', 'Bentuk Dukungan Nyata', 'Hambatan Keterlibatan', 'Masukan / Umpan Balik', 'RTL & Realisasi TL'];
+    var bodyRows = [];
+
+    for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var jns = r.jenis ? (' [' + r.jenis + ']') : '';
+        bodyRows.push({
+            rowAnchor: 'modul-lpls-row-' + i,
+            cells: [
+                { text: String(i + 1), className: 'cell-center' },
+                { text: (r.unsur || '') + jns, style: 'font-weight:bold;' },
+                { text: r.peranRencana || '' },
+                { text: r.dukunganNyata || '' },
+                { text: r.hambatan || '' },
+                { text: r.masukan || '' },
+                { text: r.rtlTl || '' }
+            ]
+        });
+    }
+
+    return {
+        isTable: true,
+        anchorId: 'modul-lpls',
+        orientation: orient,
+        tableTitle: (lm.judul || 'Tabel 4.2 Evaluasi Keterlibatan Lintas Program & Lintas Sektor').trim(),
+        cols: cols,
+        rows: bodyRows
+    };
+}
+
+function buildSmartToolBlocks(lap, forcedOrient) {
+    var sm = lap.smartToolModule;
+    if (!sm || !sm.enabled || !sm.cols || sm.cols.length === 0) return [];
+    var orient = normalizeOrientation(forcedOrient || sm.orientation, false);
+    var out = [];
+
+    if ((sm.summary || '').trim()) {
+        out.push({
+            anchorId: 'modul-smarttool',
+            orientation: orient,
+            keepWithNext: true,
+            html: '<div class="doc-smart-summary-box"><strong>Ringkasan Hasil Instrumen Teknis' + (sm.toolId ? (' (' + escapeHtml(sm.toolId) + ')') : '') + ':</strong> ' + escapeHtml(sm.summary.trim()) + '</div>'
+        });
+    }
+
+    out.push({
+        isTable: true,
+        anchorId: (sm.summary || '').trim() ? '' : 'modul-smarttool',
+        orientation: orient,
+        tableTitle: (sm.title || 'Tabel Hasil Perhitungan Instrumen Teknis').trim(),
+        cols: sm.cols,
+        rows: sm.rows || []
+    });
+
+    return out;
 }
 
 function buildBiayaBlocks(lap, forcedOrient) {
@@ -728,11 +827,12 @@ function buildRtlTableBlock(lap, forcedOrient) {
     if (!rm || !rm.enabled) return null;
     var orient = normalizeOrientation(forcedOrient || rm.orientation, false);
     var rows = rm.rows || [];
-    var cols = ['No', 'Permasalahan / Temuan / Gap', 'Analisis Akar Masalah', 'Rencana Tindak Lanjut (RTL)', 'PJ Pelaksana', 'Target Waktu', 'Status TL / Evaluasi'];
+    var cols = ['No', 'Kendala / Hambatan / Gap', 'Akar Masalah (5 Whys)', 'Rencana Tindak Lanjut (RTL)', 'Realisasi Tindak Lanjut (TL)', 'PJ Pelaksana', 'Target Waktu', 'Evaluasi TL / Revisi RPK'];
     var bodyRows = [];
 
     for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
+        var evalTxt = (r.evaluasiTL !== undefined && r.evaluasiTL !== '') ? r.evaluasiTL : (r.statusTL || '');
         bodyRows.push({
             rowAnchor: 'modul-rtl-row-' + i,
             cells: [
@@ -740,9 +840,10 @@ function buildRtlTableBlock(lap, forcedOrient) {
                 { text: r.masalah || '' },
                 { text: r.akarMasalah || '' },
                 { text: r.rtl || '' },
+                { text: r.realisasiTL || '-' },
                 { text: r.pj || '' },
                 { text: r.targetWaktu || '', className: 'cell-center' },
-                { text: r.statusTL || '' }
+                { text: evalTxt }
             ]
         });
     }
@@ -777,7 +878,7 @@ function buildFotoAppendixBlocks(lap) {
         blocks.push({
             orientation: orient,
             keepWithNext: false,
-            html: '<p class="doc-para" style="font-style:italic; border:0.8pt dashed #666; padding:6mm; text-align:center;">Belum ada foto kegiatan yang diunggah. Gunakan tombol <strong>"Pilih / Tambah Foto Kegiatan"</strong> pada sidebar Modul Dokumentasi Foto untuk menampilkan foto secara otomatis di halaman ini.</p>'
+            html: '<p class="doc-para" style="font-style:italic; border:0.8pt dashed #666; padding:6mm; text-align:center;">Belum ada foto kegiatan yang diunggah. Gunakan tombol <strong>"Pilih / Tambah Foto Kegiatan"</strong> pada sidebar Pengaturan Lampiran untuk menampilkan foto otomatis di halaman ini.</p>'
         });
         return blocks;
     }
@@ -820,7 +921,7 @@ function buildFotoAppendixBlocks(lap) {
 }
 
 // ==========================================================================
-// PEMBANGUN BLOK NASKAH UTAMA LAPORAN & RENDER PREVIEW
+// PEMBANGUN BLOK NASKAH UTAMA 8 BAB & RENDER PREVIEW
 // ==========================================================================
 
 function buildLapBodyBlocks(lap, idData) {
@@ -903,20 +1004,27 @@ function buildLapBodyBlocks(lap, idData) {
         blocks.push(buildRingkasanPDCABlock(lap));
     }
 
-    // 5. Seluruh Bab Utama & Sub-Bab
+    // 5. Seluruh 8 Bab Utama & Sub-Bab
     var sections = lap.sections || [];
     var capaianInserted = false;
+    var eval4DInserted = false;
+    var evalLpLsInserted = false;
+    var smartToolInserted = false;
     var biayaInserted = false;
     var rtlInserted = false;
 
     for (var i = 0; i < sections.length; i++) {
         var sec = sections[i];
         var hasCapaianSlot = (sec.role === 'capaian' && lap.capaianModule && lap.capaianModule.enabled);
+        var hasEval4DSlot = (sec.role === 'eval4d' && ((lap.eval4DModule && lap.eval4DModule.enabled) || (lap.evalLpLsModule && lap.evalLpLsModule.enabled)));
+        var hasSmartToolSlot = (sec.role === 'smarttool' && lap.smartToolModule && lap.smartToolModule.enabled && lap.smartToolModule.cols && lap.smartToolModule.cols.length > 0);
         var hasBiayaSlot = (sec.role === 'biaya' && lap.biayaModule && lap.biayaModule.enabled);
         var hasRtlSlot = (sec.role === 'rtl' && lap.rtlModule && lap.rtlModule.enabled);
 
         var secOrient = normalizeOrientation(sec.orientation, false);
         if (hasCapaianSlot) secOrient = normalizeOrientation(lap.capaianModule.orientation, false);
+        else if (hasEval4DSlot) secOrient = normalizeOrientation((lap.eval4DModule && lap.eval4DModule.orientation) || 'landscape', false);
+        else if (hasSmartToolSlot) secOrient = normalizeOrientation(lap.smartToolModule.orientation, false);
         else if (hasBiayaSlot) secOrient = normalizeOrientation(lap.biayaModule.orientation, false);
         else if (hasRtlSlot) secOrient = normalizeOrientation(lap.rtlModule.orientation, false);
 
@@ -937,7 +1045,7 @@ function buildLapBodyBlocks(lap, idData) {
         });
 
         var introBlocks = parseRichTextToBlocks(sec.intro, true, secOrient);
-        var secHasDirectTable = ((sec.tables && sec.tables.length > 0) || hasCapaianSlot || hasBiayaSlot || hasRtlSlot);
+        var secHasDirectTable = ((sec.tables && sec.tables.length > 0) || hasCapaianSlot || hasEval4DSlot || hasSmartToolSlot || hasBiayaSlot || hasRtlSlot);
 
         if (secHasDirectTable && introBlocks.length > 0 && introBlocks.length <= 2 && !introBlocks[introBlocks.length - 1].isTable) {
             for (var ibk = 0; ibk < introBlocks.length; ibk++) introBlocks[ibk].keepWithNext = true;
@@ -974,21 +1082,64 @@ function buildLapBodyBlocks(lap, idData) {
             var cBlk = buildCapaianTableBlock(lap, secOrient);
             if (cBlk) { blocks.push(cBlk); capaianInserted = true; }
         }
+
+        if (hasEval4DSlot) {
+            if (lap.eval4DModule && lap.eval4DModule.enabled) {
+                blocks.push({
+                    anchorId: 'sub-eval4d',
+                    orientation: secOrient,
+                    keepWithNext: true,
+                    html: '<div class="ka-sub-header">A. Evaluasi Ketepatan Pelaksanaan (Metode, Sasaran, Waktu, Tempat &amp; Pelaksana) dan Usulan Perubahan</div>'
+                });
+                var e4Blk = buildEval4DTableBlock(lap, secOrient);
+                if (e4Blk) { blocks.push(e4Blk); eval4DInserted = true; }
+            }
+            if (lap.evalLpLsModule && lap.evalLpLsModule.enabled) {
+                blocks.push({
+                    anchorId: 'sub-lpls',
+                    orientation: secOrient,
+                    keepWithNext: true,
+                    html: '<div class="ka-sub-header">B. Evaluasi Keterlibatan, Dukungan, Hambatan, Masukan &amp; RTL Lintas Program dan Lintas Sektor</div>'
+                });
+                var lpBlk = buildEvalLpLsTableBlock(lap, secOrient);
+                if (lpBlk) { blocks.push(lpBlk); evalLpLsInserted = true; }
+            }
+        }
+
+        if (hasSmartToolSlot) {
+            var stBlks = buildSmartToolBlocks(lap, secOrient);
+            for (var stb = 0; stb < stBlks.length; stb++) blocks.push(stBlks[stb]);
+            smartToolInserted = true;
+        }
+
         if (hasBiayaSlot) {
             var bBlks = buildBiayaBlocks(lap, secOrient);
             for (var bb = 0; bb < bBlks.length; bb++) blocks.push(bBlks[bb]);
             biayaInserted = true;
         }
+
         if (hasRtlSlot) {
             var rBlk = buildRtlTableBlock(lap, secOrient);
             if (rBlk) { blocks.push(rBlk); rtlInserted = true; }
         }
     }
 
-    // Fallback bila modul diaktifkan namun belum ada Bab yang memiliki role slot terkait
+    // Fallback bila modul aktif tetapi tidak ada Bab yang memiliki role slot terkait
     if (lap.capaianModule && lap.capaianModule.enabled && !capaianInserted) {
         var cFb = buildCapaianTableBlock(lap);
         if (cFb) blocks.push(cFb);
+    }
+    if (lap.eval4DModule && lap.eval4DModule.enabled && !eval4DInserted) {
+        var e4Fb = buildEval4DTableBlock(lap);
+        if (e4Fb) blocks.push(e4Fb);
+    }
+    if (lap.evalLpLsModule && lap.evalLpLsModule.enabled && !evalLpLsInserted) {
+        var lpFb = buildEvalLpLsTableBlock(lap);
+        if (lpFb) blocks.push(lpFb);
+    }
+    if (lap.smartToolModule && lap.smartToolModule.enabled && !smartToolInserted) {
+        var stFb = buildSmartToolBlocks(lap);
+        for (var sfi = 0; sfi < stFb.length; sfi++) blocks.push(stFb[sfi]);
     }
     if (lap.biayaModule && lap.biayaModule.enabled && !biayaInserted) {
         var bFb = buildBiayaBlocks(lap);
@@ -1009,13 +1160,13 @@ function buildLapBodyBlocks(lap, idData) {
         });
     }
 
-    // 7. Lampiran Dokumentasi Foto Kegiatan (Bila Aktif)
+    // 7. Lampiran Dokumentasi Foto Kegiatan
     if (lap.fotoModule && lap.fotoModule.enabled) {
         var fotoBlks = buildFotoAppendixBlocks(lap);
         for (var fi = 0; fi < fotoBlks.length; fi++) blocks.push(fotoBlks[fi]);
     }
 
-    // 8. Multi-Lampiran Tambahan (Notulensi, Daftar Hadir, Umpan Balik, dll.)
+    // 8. Multi-Lampiran (Notulensi, Daftar Hadir, Umpan Balik, Hasil Smart Tool, dll.)
     var lamps = lap.lampirans || [];
     for (var li = 0; li < lamps.length; li++) {
         var lp = lamps[li];
@@ -1133,6 +1284,24 @@ function renderLapPreview(container, lap, idData) {
                     titleHtml: escapeHtml(formatSubPrefix(s, hStyle)) + ' ' + escapeHtml((subs[s].judul || '').trim()),
                     pageText: String(subPage)
                 });
+            }
+
+            // Entri Sub-Bab otomatis untuk Bab IV (4+1 Dimensi & LP/LS)
+            if (sec.role === 'eval4d') {
+                if (lap.eval4DModule && lap.eval4DModule.enabled) {
+                    allTocEntries.push({
+                        rowClass: 'toc-row-sub',
+                        titleHtml: 'A. Evaluasi Ketepatan 4+1 Dimensi &amp; Usulan Perubahan',
+                        pageText: String(bodyResult.anchorPageMap['sub-eval4d'] || secPage)
+                    });
+                }
+                if (lap.evalLpLsModule && lap.evalLpLsModule.enabled) {
+                    allTocEntries.push({
+                        rowClass: 'toc-row-sub',
+                        titleHtml: 'B. Evaluasi Keterlibatan Lintas Program &amp; Lintas Sektor',
+                        pageText: String(bodyResult.anchorPageMap['sub-lpls'] || secPage)
+                    });
+                }
             }
         }
 
@@ -1261,6 +1430,8 @@ function resolvePreviewAnchorElement(targetId) {
     else if (targetId === 'pemetaan-ep') candidates.push('ringkasan-pdca', 'kop-naskah', 'sec-0');
     else if (targetId === 'ringkasan-pdca') candidates.push('pemetaan-ep', 'kop-naskah', 'sec-0');
     else if (targetId.indexOf('modul-capaian-row-') === 0) candidates.push('modul-capaian');
+    else if (targetId.indexOf('modul-eval4d-row-') === 0) candidates.push('modul-eval4d', 'sub-eval4d');
+    else if (targetId.indexOf('modul-lpls-row-') === 0) candidates.push('modul-lpls', 'sub-lpls');
     else if (targetId.indexOf('modul-biaya-row-') === 0) candidates.push('modul-biaya');
     else if (targetId.indexOf('modul-rtl-row-') === 0) candidates.push('modul-rtl');
     else if (targetId.indexOf('sec-tbl-') === 0) {
@@ -1278,8 +1449,7 @@ function resolvePreviewAnchorElement(targetId) {
     }
 
     for (var i = 0; i < candidates.length; i++) {
-        var id = candidates[i];
-        var found = container.querySelector('[data-anchor="' + id + '"]');
+        var found = container.querySelector('[data-anchor="' + candidates[i] + '"]');
         if (found) return found;
     }
     return null;
@@ -1289,13 +1459,9 @@ function clearPreviewHighlights() {
     var container = document.getElementById('previewAreaContainer');
     if (!container) return;
     var activePages = container.querySelectorAll('.doc-page.preview-page-active');
-    for (var i = 0; i < activePages.length; i++) {
-        activePages[i].classList.remove('preview-page-active');
-    }
+    for (var i = 0; i < activePages.length; i++) activePages[i].classList.remove('preview-page-active');
     var highlighted = container.querySelectorAll('.preview-focus-highlight');
-    for (var j = 0; j < highlighted.length; j++) {
-        highlighted[j].classList.remove('preview-focus-highlight');
-    }
+    for (var j = 0; j < highlighted.length; j++) highlighted[j].classList.remove('preview-focus-highlight');
 }
 
 function scrollToPreviewTarget(targetId, forceScroll) {
@@ -1373,23 +1539,17 @@ function updatePreview(focusTarget) {
     var prevScrollTop = vp ? vp.scrollTop : 0;
     var prevScrollLeft = vp ? vp.scrollLeft : 0;
 
-    if (focusTarget) {
-        lastFocusedTarget = focusTarget;
-    }
+    if (focusTarget) lastFocusedTarget = focusTarget;
 
     container.innerHTML = '';
     var idData = getIdentityData();
     var lap = getActiveLap();
 
-    // 1. Paginasi pada skala 100% alami agar presisi terhadap dimensi mm kertas
     totalRenderedPages = renderLapPreview(container, lap, idData);
-
-    // 2. Bungkus setiap halaman ke slot zoom & terapkan skala zoom aktif
     wrapPagesIntoZoomSlots(container);
     applyPreviewZoom();
     updateSummaryBadge();
 
-    // 3. Sorot otomatis ke bagian yang sedang diubah/dipilih, atau pertahankan posisi scroll
     if (focusTarget) {
         scrollToPreviewTarget(focusTarget, false);
     } else if (vp) {

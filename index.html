@@ -3,11 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Laporan Kegiatan Akreditasi Puskesmas Builder Pro v1.1 by Anwar Hidayat</title>
+    <title>Laporan Kegiatan Akreditasi Puskesmas Builder Pro v2.0 by Anwar Hidayat</title>
     <link rel="icon" type="image/x-icon" href="generator.ico">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=1.1">
+    <link rel="stylesheet" href="style.css?v=2.0">
     <style id="dynamicPagePrintStyle">
         @page { size: 210mm 297mm; margin: 0; }
         @page portrait-page { size: 210mm 297mm; margin: 0; }
@@ -17,16 +17,22 @@
 <body>
 
     <header class="navbar no-print">
-        <div class="brand">
-            <i class="fa-solid fa-file-contract"></i>
-            <div>
-                <span class="brand-title">Laporan Kegiatan Builder Pro v1.1 by Anwar Hidayat</span>
-                <span class="brand-sub">Generator Laporan Akreditasi 2-Arah (KMK 165/2023 &times; ILP &times; CKG • PDCA/PDSA)</span>
+        <div class="brand-group">
+            <!-- TOMBOL COLLAPSE / EXPAND SIDEBAR -->
+            <button type="button" class="btn-sidebar-toggle" id="btnToggleSidebar" onclick="toggleSidebarCollapse()" title="Sembunyikan / Tampilkan Panel Editor (Perluas Preview 100%)" aria-label="Sembunyikan atau tampilkan panel editor">
+                <i class="fa-solid fa-table-columns"></i>
+            </button>
+            <div class="brand">
+                <i class="fa-solid fa-file-contract"></i>
+                <div>
+                    <span class="brand-title">Laporan Kegiatan Builder Pro v2.0 by Anwar Hidayat</span>
+                    <span class="brand-sub">Accreditation &amp; ILP Workbench (12 CSV Relasional &bull; 29 Smart Tools &bull; CKG &bull; AI Continuity)</span>
+                </div>
             </div>
         </div>
 
         <div class="navbar-controls">
-            <!-- SWITCHER 3 MODE LAPORAN: KEGIATAN (KAK), PROGRAM/PERIODIK (KAP), & KHUSUS/INSIDENTAL -->
+            <!-- SWITCHER 3 MODE LAPORAN -->
             <div class="paper-switcher doc-switcher" role="group" aria-label="Pilih Jenis Laporan">
                 <span class="switcher-label"><i class="fa-solid fa-folder-open"></i> Mode:</span>
                 <button type="button" class="doc-btn active" data-doc="kegiatan" onclick="setDocMode('kegiatan')" title="Laporan Pelaksanaan Kegiatan Operasional (Turunan KAK)">
@@ -40,14 +46,14 @@
                 </button>
             </div>
 
-            <!-- SWITCHER UKURAN KERTAS (ORIENTASI PORTRAIT/LANDSCAPE DIATUR PER BAGIAN) -->
+            <!-- SWITCHER UKURAN KERTAS -->
             <div class="paper-switcher" role="group" aria-label="Pilih Ukuran Kertas">
                 <span class="switcher-label"><i class="fa-solid fa-file-lines"></i> Kertas:</span>
                 <button type="button" class="paper-btn active" data-size="a4" onclick="setPaperSize('a4')">A4</button>
                 <button type="button" class="paper-btn" data-size="f4" onclick="setPaperSize('f4')">F4</button>
             </div>
 
-            <!-- SWITCHER FONT & UKURAN (ARIAL, CALIBRI, TIMES NEW ROMAN) -->
+            <!-- SWITCHER FONT & UKURAN -->
             <div class="paper-switcher" role="group" aria-label="Pilih Jenis dan Ukuran Huruf">
                 <span class="switcher-label"><i class="fa-solid fa-font"></i></span>
                 <select id="selFontFamily" class="nav-font-select" onchange="setFontFamily(this.value)" title="Jenis Huruf Dokumen">
@@ -68,7 +74,7 @@
                 <button type="button" class="font-btn spacing-btn" data-spacing="1.5" onclick="setLineSpacing('1.5')">1,5</button>
             </div>
 
-            <!-- SWITCHER ZOOM PREVIEW (FIT LEBAR, 75%, 85%, DEFAULT 100%) -->
+            <!-- SWITCHER ZOOM PREVIEW -->
             <div class="paper-switcher zoom-switcher" role="group" aria-label="Pilih Zoom Tampilan Preview">
                 <span class="switcher-label"><i class="fa-solid fa-magnifying-glass"></i> Zoom:</span>
                 <button type="button" class="font-btn zoom-btn" data-zoom="fit" onclick="setPreviewZoom('fit')" title="Sesuaikan otomatis dengan lebar layar preview">Fit Lebar</button>
@@ -85,13 +91,13 @@
                 <button type="button" class="btn btn-outline btn-nav-action" onclick="saveToCSV()" title="Simpan seluruh isian laporan aktif ke berkas CSV">
                     <i class="fa-solid fa-floppy-disk"></i> Simpan CSV
                 </button>
-                <button type="button" class="btn btn-outline btn-nav-action" onclick="document.getElementById('inpUploadCSV').click()" title="Muat ulang laporan dari berkas CSV">
+                <button type="button" class="btn btn-outline btn-nav-action" onclick="document.getElementById('inpUploadCSV').click()" title="Muat ulang laporan dari CSV atau impor langsung dari CSV KAP/KAK">
                     <i class="fa-solid fa-upload"></i> Upload CSV
                 </button>
                 <input type="file" id="inpUploadCSV" accept=".csv,text/csv" style="display:none;" onchange="uploadFromCSV(event)">
 
-                <!-- TOMBOL AI ASSISTANT (GEMINI + GROQ VIA CLOUDFLARE WORKERS) -->
-                <button type="button" class="btn btn-ai btn-nav-ai" onclick="openAiModal()" title="Susun, analisis, atau revisi laporan otomatis dengan AI (Gemini &amp; Groq)">
+                <!-- TOMBOL AI ASSISTANT v2.0 -->
+                <button type="button" class="btn btn-ai btn-nav-ai" onclick="openAiModal()" title="Susun, audit kontinuitas antar-bab, atau revisi laporan dengan AI (Gemini &amp; Groq)">
                     <i class="fa-solid fa-wand-magic-sparkles"></i> AI Assistant
                 </button>
 
@@ -102,117 +108,182 @@
         </div>
     </header>
 
-    <main class="main-container">
+    <!-- MAIN WORKSPACE DENGAN RESIZABLE SPLITTER & COLLAPSIBLE SIDEBAR -->
+    <main class="main-container" id="mainWorkspace">
+        <!-- TOMBOL MENGAMBANG UNTUK MEMBUKA KEMBALI SIDEBAR SAAT COLLAPSE -->
+        <button type="button" class="floating-expand-btn no-print" id="btnExpandSidebarFloat" onclick="toggleSidebarCollapse()" title="Tampilkan Kembali Panel Editor">
+            <i class="fa-solid fa-angles-right"></i> <span>Editor</span>
+        </button>
+
         <aside class="sidebar no-print" id="editorSidebar">
             <!-- ============================================================ -->
-            <!-- KARTU 1: NAVIGATOR CERDAS 2-ARAH STANDAR AKREDITASI (CSV)    -->
+            <!-- KARTU 1: NAVIGATOR CERDAS 3-ARAH (12 FILE CSV RELASIONAL)    -->
             <!-- ============================================================ -->
             <div class="card card-guidance" data-focus-group="panduan">
                 <div class="card-header card-header-teal">
                     <div class="header-title-left">
                         <i class="fa-solid fa-compass"></i>
-                        <span>Navigator 2-Arah: Laporan &harr; EP Akreditasi</span>
+                        <span>Navigator 3-Arah (12 CSV: ILP &harr; Akreditasi &harr; Tools)</span>
                     </div>
-                    <span class="catalog-pill" id="catalogStatusPill" title="Sumber data referensi standar akreditasi">
-                        <i class="fa-solid fa-spinner fa-spin"></i> Memuat CSV...
+                    <span class="catalog-pill" id="catalogStatusPill" title="Status pemuatan 12 file CSV relasional di folder assets/">
+                        <i class="fa-solid fa-spinner fa-spin"></i> Memuat 12 CSV...
                     </span>
                 </div>
                 <div class="card-body">
-                    <!-- INFO PEMBARUAN CKG PENGGANTI PIS-PK -->
                     <div class="ckg-policy-banner">
                         <i class="fa-solid fa-circle-info"></i>
-                        <span><strong>Pembaruan Kebijakan:</strong> Referensi memuat 52 katalog Bab I–V KMK 165/2023 terintegrasi ILP. <strong>Program PIS-PK telah dihapus dan digantikan Program CKG (Cek Kesehatan Gratis)</strong> berbasis siklus hidup.</span>
+                        <span><strong>Rujukan Relasional 10+2 CSV:</strong> 63 katalog lengkap Bab I–V KMK 165/2023 &times; 5 Klaster ILP + Regulasi Luas + 29 Smart Tools. <strong>Program PIS-PK telah dihapus dan digantikan Program CKG (Cek Kesehatan Gratis)</strong>.</span>
                     </div>
 
-                    <!-- SWITCHER 2 ARAH PEMAHAMAN -->
-                    <div class="nav-direction-tabs" role="tablist" aria-label="Pilih Arah Pencarian Standar">
+                    <!-- SWITCHER 3 ARAH NAVIGASI -->
+                    <div class="nav-direction-tabs cols-3" role="tablist" aria-label="Pilih Arah Pencarian Standar">
                         <button type="button" class="dir-tab active" id="tabDirByKlaster" onclick="setGuidanceDirection('by_klaster')">
                             <i class="fa-solid fa-sitemap"></i>
                             <span>
-                                <strong>Arah 1: Dari Bidang / Klaster</strong>
-                                <small>Pilih laporan &rarr; tahu EP yang terpenuhi</small>
+                                <strong>1. Klaster ILP</strong>
+                                <small>Unit &rarr; EP &amp; Tool</small>
                             </span>
                         </button>
                         <button type="button" class="dir-tab" id="tabDirByEP" onclick="setGuidanceDirection('by_ep')">
-                            <i class="fa-solid fa-magnifying-glass-chart"></i>
+                            <i class="fa-solid fa-book-bookmark"></i>
                             <span>
-                                <strong>Arah 2: Dari Bab / Standar / EP</strong>
-                                <small>Cari EP &rarr; tahu laporan yang wajib dibuat</small>
+                                <strong>2. Bab &amp; EP</strong>
+                                <small>EP &rarr; Laporan Wajib</small>
+                            </span>
+                        </button>
+                        <button type="button" class="dir-tab" id="tabDirByMap" onclick="setGuidanceDirection('by_map')">
+                            <i class="fa-solid fa-diagram-project"></i>
+                            <span>
+                                <strong>3. Peta Silang</strong>
+                                <small>Relasi LP/LS &amp; EP</small>
                             </span>
                         </button>
                     </div>
 
-                    <!-- KOTAK CARI CEPAT 2-ARAH (BISA KETIK EP: 1.4.3, 2.5, 4.4, CKG, STUNTING, APAR, RME, DLL) -->
+                    <!-- CARI CEPAT 3-ARAH -->
                     <div class="form-group" style="margin-bottom:7px;">
                         <div class="search-input-wrap">
                             <i class="fa-solid fa-magnifying-glass"></i>
-                            <input type="text" id="catalogSearchInput" placeholder="Cari cepat kode EP (mis. 2.5, 4.4.1, 5.3) atau topik (CKG, Lokmin, STBM, IKP, Lab)..." oninput="onCatalogFilterChange()">
+                            <input type="text" id="catalogSearchInput" placeholder="Cari cepat: EP (2.5, 5.4.2), Tool (HVA, HRA, ICRA, FMEA, IMPP, JDIH), atau topik (CKG, TPCB, RME)..." oninput="onCatalogFilterChange()">
                             <button type="button" class="search-clear-btn" id="btnClearCatalogSearch" style="display:none;" onclick="clearCatalogSearch()" title="Bersihkan pencarian">
                                 <i class="fa-solid fa-xmark"></i>
                             </button>
                         </div>
                     </div>
 
-                    <!-- FILTER ARAH 1: BERDASARKAN KLASTER ILP -->
+                    <!-- FILTER ARAH 1: BERDASARKAN KLASTER ILP (k1..k5) -->
                     <div class="form-group" id="filterByKlasterWrap" style="margin-bottom:7px;">
-                        <label>Filter Klaster ILP / Bidang Kerja</label>
+                        <label>Filter Klaster ILP (5 File CSV Operasional)</label>
                         <select id="lapBidangFilter" onchange="onCatalogFilterChange()">
-                            <option value="all">Semua Klaster / Bidang (Seluruh Katalog)</option>
-                            <option value="klaster1">Klaster 1 — Manajemen (KMP: RUK/RPK, SDM, Keuangan, Lokmin, TPCB)</option>
-                            <option value="klaster2">Klaster 2 — Ibu, Anak &amp; Remaja (Kesga, Gizi, Stunting, AKI/AKB, Imunisasi)</option>
-                            <option value="klaster3">Klaster 3 — Usia Dewasa &amp; Lansia (CKG, PTM/Posbindu/Pandu, UKM Pengembangan)</option>
-                            <option value="klaster4">Klaster 4 — P2M &amp; Kesling (STBM, TFU/TPP, TB, Surveilans SKDR/PE)</option>
-                            <option value="lintas">Lintas Klaster — UKP, IGD, Ranap, Rujukan/PRB, RME, Lab &amp; Farmasi</option>
-                            <option value="mutu">Tim Mutu — PMP (INM/IMPP, Audit, RTM, MR/FMEA, SKP, IKP, PPI, K3, MFK)</option>
+                            <option value="all">Semua Klaster ILP (63 Katalog)</option>
+                            <option value="klaster1">Klaster 1 — Manajemen &amp; Tim Mutu (k1: 29 Katalog)</option>
+                            <option value="klaster2">Klaster 2 — Ibu, Anak &amp; Remaja (k2: 12 Katalog)</option>
+                            <option value="klaster3">Klaster 3 — Usia Dewasa, Lansia &amp; CKG (k3: 5 Katalog)</option>
+                            <option value="klaster4">Klaster 4 — P2M, Kesling, TB &amp; PPI (k4: 6 Katalog)</option>
+                            <option value="lintas">Lintas Klaster — UKP, IGD, Ranap, RME, Lab, Farmasi &amp; KP (k5: 11 Katalog)</option>
                         </select>
                     </div>
 
-                    <!-- FILTER ARAH 2: BERDASARKAN BAB KMK 165/2023 -->
+                    <!-- FILTER ARAH 2: BERDASARKAN BAB AKREDITASI (b1..b5) -->
                     <div class="form-group" id="filterByBabWrap" style="display:none; margin-bottom:7px;">
-                        <label>Filter Bab Standar Akreditasi (KMK 165/2023)</label>
+                        <label>Filter Bab KMK 165/2023 (5 File CSV Standar Bab)</label>
                         <select id="lapBabFilter" onchange="onCatalogFilterChange()">
-                            <option value="all">Semua Bab (Bab I s.d. Bab V)</option>
-                            <option value="Bab I">Bab I — Kepemimpinan &amp; Manajemen Puskesmas (KMP)</option>
-                            <option value="Bab II">Bab II — Penyelenggaraan UKM &amp; Transformasi CKG</option>
-                            <option value="Bab III">Bab III — Penyelenggaraan UKP, Laboratorium &amp; Kefarmasian</option>
-                            <option value="Bab IV">Bab IV — Program Prioritas Nasional (PPN)</option>
-                            <option value="Bab V">Bab V — Peningkatan Mutu Puskesmas (PMP)</option>
+                            <option value="all">Semua Bab (Bab I s.d. Bab V — 63 Katalog)</option>
+                            <option value="Bab I">Bab I — Kepemimpinan &amp; Manajemen Puskesmas (b1: 24 Katalog)</option>
+                            <option value="Bab II">Bab II — Penyelenggaraan UKM &amp; CKG Pengganti PIS-PK (b2: 17 Katalog)</option>
+                            <option value="Bab III">Bab III — Penyelenggaraan UKP, Lab &amp; Kefarmasian (b3: 9 Katalog)</option>
+                            <option value="Bab IV">Bab IV — Program Prioritas Nasional / PPN (b4: 6 Katalog)</option>
+                            <option value="Bab V">Bab V — Peningkatan Mutu Puskesmas / PMP (b5: 7 Katalog)</option>
                         </select>
                     </div>
 
-                    <!-- PILIHAN ITEM KATALOG (DINAMIS DARI CSV) -->
+                    <!-- FILTER ARAH 3: BERDASARKAN SMART TOOL / JENIS RELASI -->
+                    <div class="form-group" id="filterByMapWrap" style="display:none; margin-bottom:7px;">
+                        <label>Filter Peta Silang Berdasarkan Smart Tool / Fokus</label>
+                        <select id="lapToolFilter" onchange="onCatalogFilterChange()">
+                            <option value="all">Semua Relasi Peta Silang &amp; 29 Smart Tools</option>
+                            <option value="mutu_risk">Mutu, Risiko &amp; Keselamatan (INM/IMPP/IMPEL, FMEA, SKP, IKP, Budaya KP, ICRA)</option>
+                            <option value="mfk_k3">MFK &amp; K3 (HVA, HRA, B3/IPAL, ASPAK/Utilitas, Inspeksi)</option>
+                            <option value="sdm_doc">SDM, Dokumen &amp; SKM (File Kepegawaian, ABK, JDIH, SKM, Kode Etik)</option>
+                            <option value="ilp_ckg_ppn">ILP, CKG &amp; PPN (CKG Wilayah, SMD/Supervisi, UKM, 5 PPN)</option>
+                            <option value="ukp_lab_farm">UKP, RME, Lab &amp; Farmasi (Audit Klinis, RME, PMI/PME, POR)</option>
+                        </select>
+                    </div>
+
+                    <!-- PILIHAN ITEM KATALOG (DINAMIS DARI 12 CSV) -->
                     <div class="form-group" style="margin-bottom:8px;">
                         <div class="section-head-inline" style="margin-bottom:3px;">
                             <label id="lblCatalogSelect" style="margin-bottom:0;">Pilih Laporan / Standar EP (<span id="catalogMatchCount">0</span> ditemukan)</label>
-                            <button type="button" class="btn btn-xs btn-ghost" style="width:auto;" onclick="document.getElementById('inpCustomCatalogCSV').click()" title="Muat atau perbarui berkas CSV standar akreditasi kustom dari komputer Anda">
-                                <i class="fa-solid fa-file-csv"></i> Muat CSV Standar
+                            <button type="button" class="btn btn-xs btn-ghost" style="width:auto;" onclick="document.getElementById('inpCustomCatalogCSV').click()" title="Muat file CSV referensi kustom (bisa pilih beberapa file CSV sekaligus)">
+                                <i class="fa-solid fa-file-csv"></i> Muat CSV Ref
                             </button>
-                            <input type="file" id="inpCustomCatalogCSV" accept=".csv,text/csv" style="display:none;" onchange="loadCustomCatalogCSV(event)">
+                            <input type="file" id="inpCustomCatalogCSV" accept=".csv,text/csv" multiple style="display:none;" onchange="loadCustomCatalogCSVFiles(event)">
                         </div>
                         <select id="lapTopikPanduan" onchange="renderGuidanceDetails()"></select>
                     </div>
 
-                    <!-- KARTU CETAK BIRU CERDAS (EP, MODUL, TABEL, CARA ISI/HITUNG, ALUR & PERTANGGUNGJAWABAN) -->
+                    <!-- KARTU CETAK BIRU CERDAS (STANDAR IDEAL, MULTI-TABEL, REGULASI LUAS, JEBAKAN SURVEIOR, 4D & LP/LS) -->
                     <div class="guidance-blueprint" id="lapGuidanceBox"></div>
 
-                    <!-- 2 TOMBOL AKSI INSTAN: TERAPKAN STRUKTUR ATAU SUSUN LANGSUNG DENGAN AI -->
+                    <!-- 2 TOMBOL AKSI INSTAN -->
                     <div class="guidance-action-grid">
                         <button type="button" class="btn btn-teal btn-sm" onclick="applySelectedGuidanceToReport()">
-                            <i class="fa-solid fa-layer-group"></i> Terapkan Modul &amp; Tabel ke Laporan
+                            <i class="fa-solid fa-layer-group"></i> Terapkan 8 Bab, Tabel &amp; Tool
                         </button>
-                        <button type="button" class="btn btn-ai btn-sm" onclick="openAiModalWithSelectedCatalog()" title="Terapkan standar EP terpilih lalu buka AI Assistant dengan konteks lengkap EP, tabel, &amp; rumus hitungnya">
-                            <i class="fa-solid fa-wand-magic-sparkles"></i> Susun dengan AI (Sesuai EP)
+                        <button type="button" class="btn btn-ai btn-sm" onclick="openAiModalWithSelectedCatalog()" title="Terapkan standar EP terpilih lalu susun laporan penuh menggunakan AI Assistant">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> Susun AI (Sesuai EP)
                         </button>
                     </div>
                 </div>
             </div>
 
             <!-- ============================================================ -->
-            <!-- KARTU 2: MANAJEMEN BERKAS CSV, BRIDGE KAK/KAP & AUTO-SAVE    -->
+            <!-- KARTU 2: SMART TOOLS INTERAKTIF (29 INSTRUMEN BAB I s.d. V)  -->
+            <!-- ============================================================ -->
+            <div class="card card-smart-tool" id="panelSmartTools" data-focus-group="smarttool">
+                <div class="card-header card-header-indigo">
+                    <div class="header-title-left">
+                        <i class="fa-solid fa-calculator"></i>
+                        <span>Smart Tools Teknis Akreditasi (29 Instrumen Bab I–V)</span>
+                    </div>
+                    <span class="catalog-pill" id="activeSmartToolBadge">Siap Hitung</span>
+                </div>
+                <div class="card-body">
+                    <div class="form-group" style="margin-bottom:6px;">
+                        <label>Pilih Instrumen / Kalkulator Teknis (Otomatis Mengikuti Pilihan EP)</label>
+                        <select id="smartToolSelector" onchange="selectSmartTool(this.value)"></select>
+                    </div>
+                    <!-- TOMBOL CEPAT TOOL UTAMA & TOOL PENDUKUNG TERKAIT EP AKTIF -->
+                    <div class="tool-related-bar" id="smartToolRelatedBar"></div>
+
+                    <!-- DESKRIPSI RUMUS & PARAMETER TOOL AKTIF -->
+                    <div class="smart-tool-info" id="smartToolInfoBox"></div>
+
+                    <!-- WORKSPACE INTERAKTIF KALKULATOR (DIRENDER OLEH js-smart-tools.js) -->
+                    <div class="smart-tool-workspace" id="smartToolWorkspace"></div>
+
+                    <!-- RINGKASAN OUTPUT OTOMATIS & TOMBOL SUNTIK KE LAPORAN -->
+                    <div class="smart-tool-summary" id="smartToolSummaryBox"></div>
+                    <div class="guidance-action-grid" style="margin-top:8px;">
+                        <button type="button" class="btn btn-primary btn-sm" onclick="injectSmartToolToReport('bab5')">
+                            <i class="fa-solid fa-file-arrow-down"></i> Masukkan ke Bab V Laporan
+                        </button>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="injectSmartToolToReport('lampiran')">
+                            <i class="fa-solid fa-paperclip"></i> Jadikan Lampiran Instrumen
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ============================================================ -->
+            <!-- KARTU 3: MANAJEMEN BERKAS CSV, BRIDGE KAK/KAP & AUTO-SAVE    -->
             <!-- ============================================================ -->
             <div class="card">
                 <div class="card-header">
-                    <i class="fa-solid fa-database"></i> Manajemen Berkas Draf (Tanpa Database)
+                    <div class="header-title-left">
+                        <i class="fa-solid fa-database"></i>
+                        <span>Manajemen Berkas Draf (Tanpa Database)</span>
+                    </div>
                 </div>
                 <div class="card-body" style="padding: 0.85rem 1.1rem;">
                     <div class="form-row">
@@ -224,8 +295,8 @@
                         </button>
                     </div>
                     <div style="margin-top:6px;">
-                        <button type="button" class="btn btn-outline btn-sm" style="width:100%;" onclick="document.getElementById('inpImportKAKCSV').click()" title="Tarik otomatis Judul, Nomor Acuan, Klaster, Sasaran, Tujuan &amp; Pagu RAB dari file CSV hasil KAP &amp; KAK Builder Pro">
-                            <i class="fa-solid fa-file-import" style="color:#0f766e;"></i> Impor Rencana dari CSV KAP / KAK
+                        <button type="button" class="btn btn-outline btn-sm" style="width:100%;" onclick="document.getElementById('inpImportKAKCSV').click()" title="Tarik otomatis Judul, Nomor Acuan, Klaster, Sasaran, Indikator &amp; Pagu RAB dari file CSV hasil KAP &amp; KAK Builder Pro">
+                            <i class="fa-solid fa-file-import" style="color:#0f766e;"></i> Impor Rencana &amp; RAB dari CSV KAP / KAK
                         </button>
                         <input type="file" id="inpImportKAKCSV" accept=".csv,text/csv" style="display:none;" onchange="importFromKAKCSV(event)">
                     </div>
@@ -235,15 +306,19 @@
                             <i class="fa-solid fa-rotate-left"></i> Reset
                         </button>
                     </div>
-                    <small class="help-text">Semua isian laporan (termasuk pemetaan EP, capaian, realisasi biaya, RTL/TL, foto terkompresi, &amp; lampiran UDNF) tersimpan utuh dalam satu berkas CSV.</small>
                 </div>
             </div>
 
             <!-- ============================================================ -->
-            <!-- KARTU 3: IDENTITAS INSTANSI & PIMPINAN                       -->
+            <!-- KARTU 4: IDENTITAS INSTANSI & PIMPINAN (KOP SURAT TERBARU)   -->
             <!-- ============================================================ -->
             <div class="card" data-focus-group="identitas">
-                <div class="card-header"><i class="fa-solid fa-building-columns"></i> Identitas Instansi &amp; Pimpinan</div>
+                <div class="card-header">
+                    <div class="header-title-left">
+                        <i class="fa-solid fa-building-columns"></i>
+                        <span>Identitas Instansi &amp; Pimpinan</span>
+                    </div>
+                </div>
                 <div class="card-body">
                     <div class="form-group">
                         <label>Logo Daerah (Opsional Unggah Kustom)</label>
@@ -253,8 +328,14 @@
                     <div class="form-group"><label>Pemerintah Daerah</label><input type="text" id="cfgPemda" value="PEMERINTAH KABUPATEN BONDOWOSO" data-focus-target="kop-cover" oninput="onIdentityChange('kop-cover')"></div>
                     <div class="form-group"><label>Dinas Kesehatan</label><input type="text" id="cfgDinas" value="DINAS KESEHATAN" data-focus-target="kop-cover" oninput="onIdentityChange('kop-cover')"></div>
                     <div class="form-group"><label>Nama Puskesmas / Instansi</label><input type="text" id="cfgPuskesmas" value="UPTD PUSKESMAS JAMBESARI" data-focus-target="kop-cover" oninput="onIdentityChange('kop-cover')"></div>
-                    <div class="form-group"><label>Alamat Kop Surat (Baris 1)</label><input type="text" id="cfgAlamat1" value="Jl. Raya Jambesari, Kec. Jambesari Darussholah, Kabupaten Bondowoso 68263" data-focus-target="kop-naskah" oninput="onIdentityChange('kop-naskah')"></div>
-                    <div class="form-group"><label>Kontak Kop Surat (Baris 2 — Opsional)</label><input type="text" id="cfgAlamat2" value="Email: puskesmasjambesari@gmail.com | Laman: pkm-jambesari.bondowosokab.go.id" data-focus-target="kop-naskah" oninput="onIdentityChange('kop-naskah')"></div>
+                    <div class="form-group">
+                        <label>Alamat Kop Surat (Baris 1)</label>
+                        <input type="text" id="cfgAlamat1" value="Jl. KH. Abdurrahman Wahid, Jambesari Darussholah, Bondowoso, Jawa Timur 68263" data-focus-target="kop-naskah" oninput="onIdentityChange('kop-naskah')">
+                    </div>
+                    <div class="form-group">
+                        <label>Kontak Kop Surat (Baris 2)</label>
+                        <input type="text" id="cfgAlamat2" value="Telepon (0332) 3525211, Laman pkm-jambesari.bondowosokab.go.id, Pos-el puskesmasjambesari@gmail.com" data-focus-target="kop-naskah" oninput="onIdentityChange('kop-naskah')">
+                    </div>
                     <div class="form-group"><label>Tempat / Kota Penetapan</label><input type="text" id="cfgKota" value="Bondowoso" data-focus-target="pengesahan" oninput="onIdentityChange('pengesahan')"></div>
 
                     <hr class="divider">
@@ -272,14 +353,17 @@
             </div>
 
             <!-- ============================================================ -->
-            <!-- PANEL EDITOR UTAMA: LAPORAN KEGIATAN / PROGRAM / KHUSUS      -->
+            <!-- PANEL EDITOR UTAMA: LAPORAN 8 BAB + EVALUASI 4D & LP/LS      -->
             <!-- ============================================================ -->
             <div class="card" id="panelLap">
                 <div class="card-header" id="panelLapHeader">
-                    <i class="fa-solid fa-clipboard-check"></i> Konten Laporan Pelaksanaan Kegiatan
+                    <div class="header-title-left">
+                        <i class="fa-solid fa-clipboard-check"></i>
+                        <span>Konten Laporan Pelaksanaan Kegiatan (8 Bab PDCA/PDSA)</span>
+                    </div>
                 </div>
                 <div class="card-body">
-                    <!-- BANNER STATUS KATALOG EP AKTIF YANG TERPASANG DI LAPORAN -->
+                    <!-- BANNER STATUS KATALOG EP AKTIF -->
                     <div class="active-ep-banner" id="activeCatalogBanner" style="display:none;"></div>
 
                     <!-- PRESET CEPAT SESUAI MODE AKTIF -->
@@ -292,7 +376,7 @@
                     </div>
                     <div class="form-group">
                         <label id="lblLapSubjudul">Program Induk / Klaster ILP / Keterkaitan KAK-KAP</label>
-                        <input type="text" id="lapSubjudul" data-focus-target="kop-cover" oninput="updateActiveField('subjudul', this.value, 'kop-cover')" placeholder="Contoh: Klaster 2 Ibu, Anak dan Remaja — Integrasi Layanan Primer (ILP)">
+                        <input type="text" id="lapSubjudul" data-focus-target="kop-cover" oninput="updateActiveField('subjudul', this.value, 'kop-cover')">
                     </div>
 
                     <!-- NOMOR DOKUMEN -->
@@ -300,12 +384,7 @@
                         <label id="lblLapNomor">Pengaturan Nomor Laporan (Default: 400.7/{no}/430.9.3.15/2026)</label>
                         <table class="nomor-input-table">
                             <thead>
-                                <tr>
-                                    <th>Kode</th>
-                                    <th>No. Urut</th>
-                                    <th>Kode Unit</th>
-                                    <th>Tahun</th>
-                                </tr>
+                                <tr><th>Kode</th><th>No. Urut</th><th>Kode Unit</th><th>Tahun</th></tr>
                             </thead>
                             <tbody>
                                 <tr>
@@ -327,11 +406,11 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label>Nomor Acuan KAK / KAP / RPK</label>
-                            <input type="text" id="lapNoAcuan" data-focus-target="pemetaan-ep" oninput="updateActiveField('noAcuan', this.value, 'pemetaan-ep')" placeholder="Mis. 400.7/012/430.9.3.15/2026">
+                            <input type="text" id="lapNoAcuan" data-focus-target="pemetaan-ep" oninput="updateActiveField('noAcuan', this.value, 'pemetaan-ep')">
                         </div>
                         <div class="form-group">
                             <label>Standar / EP KMK 165/2023</label>
-                            <input type="text" id="lapKodeEP" data-focus-target="pemetaan-ep" oninput="updateActiveField('kodeEP', this.value, 'pemetaan-ep')" placeholder="Mis. Bab II — 2.6.3 (EP b, c, d, e)">
+                            <input type="text" id="lapKodeEP" data-focus-target="pemetaan-ep" oninput="updateActiveField('kodeEP', this.value, 'pemetaan-ep')">
                         </div>
                     </div>
 
@@ -349,28 +428,28 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label>Waktu / Periode Pelaksanaan</label>
-                            <input type="text" id="lapPeriodePelaksanaan" data-focus-target="kop-naskah" oninput="updateActiveField('periodePelaksanaan', this.value, 'kop-naskah')" placeholder="Mis. 4–25 Juni 2026 / Triwulan II">
+                            <input type="text" id="lapPeriodePelaksanaan" data-focus-target="kop-naskah" oninput="updateActiveField('periodePelaksanaan', this.value, 'kop-naskah')">
                         </div>
                         <div class="form-group">
                             <label>Tempat / Lokasi Pelaksanaan</label>
-                            <input type="text" id="lapLokasi" data-focus-target="kop-naskah" oninput="updateActiveField('lokasi', this.value, 'kop-naskah')" placeholder="Mis. Balai Desa / Aula Puskesmas">
+                            <input type="text" id="lapLokasi" data-focus-target="kop-naskah" oninput="updateActiveField('lokasi', this.value, 'kop-naskah')">
                         </div>
                     </div>
 
                     <div class="form-row">
                         <div class="form-group">
                             <label>Klaster / Unit Pelaksana</label>
-                            <input type="text" id="lapKlaster" data-focus-target="pengesahan" oninput="updateActiveField('klaster', this.value, 'pengesahan')" placeholder="Contoh: Klaster 2 (Ibu, Anak &amp; Remaja)">
+                            <input type="text" id="lapKlaster" data-focus-target="pengesahan" oninput="updateActiveField('klaster', this.value, 'pengesahan')">
                         </div>
                         <div class="form-group">
                             <label>Sumber Pembiayaan</label>
-                            <input type="text" id="lapSumberDana" data-focus-target="pengesahan" oninput="updateActiveField('sumberDana', this.value, 'pengesahan')" placeholder="Contoh: BOK / BLUD / Non-Anggaran">
+                            <input type="text" id="lapSumberDana" data-focus-target="pengesahan" oninput="updateActiveField('sumberDana', this.value, 'pengesahan')">
                         </div>
                     </div>
 
                     <div class="form-group">
-                        <label>Tim Penyusun / Pelaksana (Tampil di Cover &amp; Pengesahan)</label>
-                        <input type="text" id="lapPenyusun" data-focus-target="kop-cover" oninput="updateActiveField('penyusun', this.value, 'kop-cover')" placeholder="Contoh: Tim Klaster 2 / Tim Mutu">
+                        <label>Tim Penyusun / Pelaksana (Cover &amp; Pengesahan)</label>
+                        <input type="text" id="lapPenyusun" data-focus-target="kop-cover" oninput="updateActiveField('penyusun', this.value, 'kop-cover')">
                     </div>
 
                     <div class="form-row">
@@ -389,14 +468,14 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Alur Pelaporan &amp; Pertanggungjawaban (Otomatis Terisi dari Standar CSV)</label>
-                        <textarea id="lapAlurTanggungJawab" rows="2" data-focus-target="pemetaan-ep" oninput="updateActiveField('alurTanggungJawab', this.value, 'pemetaan-ep')" placeholder="Alur pengiriman laporan dan pihak penanggung jawab/verifikator..."></textarea>
+                        <label>Alur Pelaporan &amp; Pertanggungjawaban (Otomatis dari 12 CSV)</label>
+                        <textarea id="lapAlurTanggungJawab" rows="2" data-focus-target="pemetaan-ep" oninput="updateActiveField('alurTanggungJawab', this.value, 'pemetaan-ep')"></textarea>
                     </div>
 
                     <hr class="divider">
 
-                    <!-- 2. OPSI TATA LETAK & FORMAT PENOMORAN -->
-                    <label class="section-label">Opsi Tata Letak, Halaman Depan &amp; Sistematika</label>
+                    <!-- 2. OPSI TATA LETAK (DEFAULT: PISAHKAN ANTAR BAB & SEMUA OPSI LAMPIRAN AKTIF) -->
+                    <label class="section-label">Opsi Tata Letak, Pemisahan Bab &amp; Sistematika</label>
                     <div class="form-group">
                         <label>Gaya Penomoran Sistematika Laporan</label>
                         <select id="lapHeadingStyle" data-focus-target="sec-0" onchange="updateActiveField('headingStyle', this.value, 'sec-0'); renderLapSectionsBuilder();">
@@ -424,7 +503,7 @@
                         </label>
                         <label class="check-option">
                             <input type="checkbox" id="lapShowChecklistEP" checked onchange="toggleLapFlag('showChecklistEP', this.checked, 'pemetaan-ep'); toggleLapExtraSections();">
-                            <span>Tampilkan Kartu Pemetaan EP, Alur Pelaporan &amp; Checklist Bukti (Kode D)</span>
+                            <span>Tampilkan Kartu Pemetaan EP, EP Pendukung &amp; Checklist Bukti (Kode D)</span>
                         </label>
                         <label class="check-option">
                             <input type="checkbox" id="lapShowRingkasan" checked onchange="toggleLapFlag('showRingkasan', this.checked, 'ringkasan-pdca'); toggleLapExtraSections();">
@@ -435,8 +514,8 @@
                             <span>Tampilkan Blok Tanda Tangan Sejajar di Akhir Naskah (Kapus &amp; PJ)</span>
                         </label>
                         <label class="check-option">
-                            <input type="checkbox" id="lapBabNewPage" onchange="toggleLapFlag('babNewPage', this.checked, 'sec-0')">
-                            <span>Pindah Halaman Otomatis Antar Bab / Bagian Utama</span>
+                            <input type="checkbox" id="lapBabNewPage" checked onchange="toggleLapFlag('babNewPage', this.checked, 'sec-0')">
+                            <span><strong>Pindah Halaman Otomatis Antar Bagian Utama / Bab (Default Aktif)</strong></span>
                         </label>
                         <label class="check-option">
                             <input type="checkbox" id="lapShowFooter" checked onchange="toggleLapFlag('showFooter', this.checked, 'sec-0')">
@@ -444,7 +523,7 @@
                         </label>
                     </div>
 
-                    <!-- CHECKLIST PEMENUHAN BUKTI AKREDITASI (KODE D) YANG TERCETAK -->
+                    <!-- CHECKLIST PEMENUHAN BUKTI AKREDITASI (KODE D) -->
                     <div id="lapChecklistEpWrap">
                         <div class="builder-item">
                             <div class="builder-item-header" style="margin-bottom:5px;">
@@ -457,40 +536,38 @@
                         </div>
                     </div>
 
-                    <!-- 3. RINGKASAN EKSEKUTIF HASIL & EVALUASI PDCA/PDSA -->
+                    <!-- 3. RINGKASAN EKSEKUTIF PDCA/PDSA -->
                     <div id="lapRingkasanWrap">
                         <hr class="divider">
                         <div class="section-head-inline">
                             <label class="section-label"><i class="fa-solid fa-bullseye"></i> Ringkasan Eksekutif Pelaksanaan &amp; PDCA/PDSA</label>
-                            <button type="button" class="btn btn-xs btn-outline" style="width:auto;" onclick="syncAllMetricsToRingkasan()" title="Tarik ringkasan capaian &amp; serapan biaya otomatis dari modul di bawah">
+                            <button type="button" class="btn btn-xs btn-outline" style="width:auto;" onclick="syncAllMetricsToRingkasan()" title="Tarik otomatis capaian Bab III, evaluasi Bab IV, hasil Smart Tool &amp; serapan biaya">
                                 <i class="fa-solid fa-arrows-rotate"></i> Sinkron Otomatis
                             </button>
                         </div>
-                        <small class="help-text" style="margin-bottom:8px;">Memudahkan Kepala Puskesmas dan Surveior membaca ketercapaian output, hambatan, dan RTL dalam satu halaman ringkas.</small>
-
                         <div class="builder-item">
                             <div class="form-group">
-                                <label>1. Dasar Pelaksanaan &amp; Kesesuaian RPK/KAK (Plan)</label>
+                                <label>1. Dasar Pelaksanaan, Regulasi &amp; Kesesuaian RPK/KAK (Plan)</label>
                                 <textarea id="lapSumDasar" rows="2" data-focus-target="ringkasan-pdca" oninput="updateRingkasanField('dasar', this.value)"></textarea>
                             </div>
                             <div class="form-group">
-                                <label>2. Waktu, Lokasi, Pelaksana &amp; Lintas Program/Sektor (Do)</label>
+                                <label>2. Waktu, Lokasi, Pelaksana &amp; Keterlibatan LP/LS (Do)</label>
                                 <textarea id="lapSumPelaksanaan" rows="2" data-focus-target="ringkasan-pdca" oninput="updateRingkasanField('pelaksanaan', this.value)"></textarea>
                             </div>
                             <div class="form-group">
-                                <label>3. Realisasi Sasaran &amp; Tingkat Partisipasi</label>
+                                <label>3. Realisasi Sasaran &amp; Ketepatan 4+1 Dimensi</label>
                                 <textarea id="lapSumSasaran" rows="2" data-focus-target="ringkasan-pdca" oninput="updateRingkasanField('sasaran', this.value)"></textarea>
                             </div>
                             <div class="form-group">
-                                <label>4. Capaian Utama &amp; Output yang Dihasilkan (Check / Study)</label>
+                                <label>4. Capaian Utama, Output &amp; Hasil Smart Tool (Check / Study)</label>
                                 <textarea id="lapSumHasil" rows="2" data-focus-target="ringkasan-pdca" oninput="updateRingkasanField('hasil', this.value)"></textarea>
                             </div>
                             <div class="form-group">
-                                <label>5. Kendala / Hambatan &amp; Analisis Akar Masalah</label>
+                                <label>5. Kendala / Hambatan (Internal &amp; LP/LS) &amp; Akar Masalah</label>
                                 <textarea id="lapSumKendala" rows="2" data-focus-target="ringkasan-pdca" oninput="updateRingkasanField('kendala', this.value)"></textarea>
                             </div>
                             <div class="form-group">
-                                <label>6. Rencana Tindak Lanjut (RTL) &amp; Perbaikan Siklus Berikutnya (Act)</label>
+                                <label>6. Rencana Tindak Lanjut (RTL), Realisasi TL &amp; Usulan Perubahan (Act)</label>
                                 <textarea id="lapSumRtl" rows="2" data-focus-target="ringkasan-pdca" oninput="updateRingkasanField('rtl', this.value)"></textarea>
                             </div>
                             <div class="form-group" style="margin-bottom:0;">
@@ -502,28 +579,28 @@
 
                     <hr class="divider">
 
-                    <!-- 4. SISTEMATIKA BAB / BAGIAN UTAMA LAPORAN -->
+                    <!-- 4. SISTEMATIKA 8 BAB UTAMA & MULTI-TABEL SPESIFIK -->
                     <div class="section-head-inline" style="margin-bottom:6px;">
-                        <label class="section-label"><i class="fa-solid fa-book-open"></i> Sistematika Isi Laporan (Bab, Sub-Bab &amp; Tabel Spesifik Standar)</label>
+                        <label class="section-label"><i class="fa-solid fa-book-open"></i> Sistematika 8 Bab Laporan (Bab, Sub-Bab &amp; Multi-Tabel)</label>
                         <button type="button" class="btn btn-sm btn-primary" style="width:auto;" onclick="addLapSection()">
                             <i class="fa-solid fa-plus-circle"></i> Tambah Bab
                         </button>
                     </div>
                     <small class="help-text" style="margin-bottom:10px;">
-                        Saat Anda menerapkan standar dari <strong>Navigator 2-Arah</strong>, bentuk tabel khusus standar tersebut otomatis terpasang di Bab Pelaksanaan/Hasil. Orientasi (<strong>Portrait/Landscape</strong>) menyatu per Bab.
+                        Gunakan <strong>Sisipan Modul Otomatis</strong> pada tiap Bab agar tabel Capaian (Bab III), Evaluasi 4+1 Dimensi &amp; LP/LS (Bab IV), Hasil Smart Tool (Bab V), Realisasi Biaya (Bab VI), dan RTL/TL (Bab VII) menyatu presisi dengan orientasi Portrait/Landscape masing-masing.
                     </small>
                     <div id="lapSectionsContainer"></div>
 
                     <hr class="divider">
 
-                    <!-- 5. MODUL TERSTRUKTUR 1: MATRIKS CAPAIAN INDIKATOR / OUTPUT (TARGET VS REALISASI) -->
+                    <!-- 5. MODUL 1 (BAB III): CAPAIAN INDIKATOR (TARGET VS REALISASI) -->
                     <div class="section-head-inline" style="margin-bottom:6px;">
-                        <label class="section-label"><i class="fa-solid fa-bullseye"></i> Modul Capaian Indikator &amp; Output (Target vs Realisasi)</label>
+                        <label class="section-label"><i class="fa-solid fa-bullseye"></i> Modul Bab III: Capaian Indikator &amp; Output (Target vs Realisasi)</label>
                     </div>
                     <div class="checkbox-stack" style="margin-bottom:8px;">
                         <label class="check-option">
                             <input type="checkbox" id="lapUseCapaianModule" checked onchange="toggleModuleFlag('capaianModule', this.checked, 'modul-capaian')">
-                            <span>Aktifkan Tabel Capaian Target vs Realisasi (Hitung % Capaian Otomatis)</span>
+                            <span>Aktifkan Tabel Capaian Target vs Realisasi (Hitung % Capaian &amp; Status Otomatis)</span>
                         </label>
                     </div>
                     <div id="lapCapaianModuleWrap">
@@ -554,14 +631,73 @@
 
                     <hr class="divider">
 
-                    <!-- 6. MODUL TERSTRUKTUR 2: REALISASI ANGGARAN & SERAPAN BIAYA -->
+                    <!-- 6. MODUL 2 (BAB IV.1): EVALUASI KETEPATAN 4+1 DIMENSI & REKOMENDASI PERUBAHAN -->
                     <div class="section-head-inline" style="margin-bottom:6px;">
-                        <label class="section-label"><i class="fa-solid fa-coins"></i> Modul Realisasi Anggaran &amp; Serapan Biaya</label>
+                        <label class="section-label"><i class="fa-solid fa-sliders"></i> Modul Bab IV.1: Evaluasi Ketepatan (Metode, Sasaran, Waktu, Tempat &amp; SDM)</label>
+                    </div>
+                    <div class="checkbox-stack" style="margin-bottom:8px;">
+                        <label class="check-option">
+                            <input type="checkbox" id="lapUseEval4DModule" checked onchange="toggleModuleFlag('eval4DModule', this.checked, 'modul-eval4d')">
+                            <span>Aktifkan Matriks Evaluasi Ketepatan 4+1 Dimensi &amp; Kemungkinan Perubahan</span>
+                        </label>
+                    </div>
+                    <div id="lapEval4DModuleWrap">
+                        <div class="builder-item">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Orientasi Bab IV &amp; Tabel Evaluasi</label>
+                                    <select id="lapEval4DOrient" data-focus-target="modul-eval4d" onchange="setModuleOrientation('eval4d', this.value)">
+                                        <option value="landscape">Landscape (Disarankan)</option>
+                                        <option value="portrait">Portrait</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Judul Tabel Evaluasi 4+1 Dimensi</label>
+                                    <input type="text" id="lapEval4DJudul" data-focus-target="modul-eval4d" oninput="updateModuleField('eval4DModule', 'judul', this.value, 'modul-eval4d')">
+                                </div>
+                            </div>
+                            <div id="lapEval4DRowsContainer"></div>
+                            <button type="button" class="btn btn-xs btn-primary" style="width:100%; margin-top:6px;" onclick="addEval4DRow()">
+                                <i class="fa-solid fa-plus"></i> Tambah Dimensi Evaluasi
+                            </button>
+                        </div>
+                    </div>
+
+                    <hr class="divider">
+
+                    <!-- 7. MODUL 3 (BAB IV.2): EVALUASI KETERLIBATAN LINTAS PROGRAM & LINTAS SEKTOR -->
+                    <div class="section-head-inline" style="margin-bottom:6px;">
+                        <label class="section-label"><i class="fa-solid fa-people-arrows"></i> Modul Bab IV.2: Evaluasi Keterlibatan Lintas Program (LP) &amp; Lintas Sektor (LS)</label>
+                    </div>
+                    <div class="checkbox-stack" style="margin-bottom:8px;">
+                        <label class="check-option">
+                            <input type="checkbox" id="lapUseEvalLpLsModule" checked onchange="toggleModuleFlag('evalLpLsModule', this.checked, 'modul-lpls')">
+                            <span>Aktifkan Matriks Dukungan, Hambatan, Masukan, RTL &amp; TL Keterlibatan LP/LS</span>
+                        </label>
+                    </div>
+                    <div id="lapEvalLpLsModuleWrap">
+                        <div class="builder-item">
+                            <div class="form-group">
+                                <label>Judul Tabel Evaluasi Keterlibatan LP &amp; LS</label>
+                                <input type="text" id="lapEvalLpLsJudul" data-focus-target="modul-lpls" oninput="updateModuleField('evalLpLsModule', 'judul', this.value, 'modul-lpls')">
+                            </div>
+                            <div id="lapEvalLpLsRowsContainer"></div>
+                            <button type="button" class="btn btn-xs btn-primary" style="width:100%; margin-top:6px;" onclick="addEvalLpLsRow()">
+                                <i class="fa-solid fa-plus"></i> Tambah Unsur Lintas Program / Lintas Sektor
+                            </button>
+                        </div>
+                    </div>
+
+                    <hr class="divider">
+
+                    <!-- 8. MODUL 4 (BAB VI): REALISASI ANGGARAN & SERAPAN BIAYA -->
+                    <div class="section-head-inline" style="margin-bottom:6px;">
+                        <label class="section-label"><i class="fa-solid fa-coins"></i> Modul Bab VI: Realisasi Anggaran &amp; Serapan Biaya</label>
                     </div>
                     <div class="checkbox-stack" style="margin-bottom:8px;">
                         <label class="check-option">
                             <input type="checkbox" id="lapUseBiayaModule" checked onchange="toggleModuleFlag('biayaModule', this.checked, 'modul-biaya')">
-                            <span>Aktifkan Tabel Realisasi Anggaran (Pagu vs Realisasi &amp; % Serapan Otomatis)</span>
+                            <span>Aktifkan Tabel Realisasi Anggaran (Pagu vs Realisasi, % Serapan &amp; Sisa)</span>
                         </label>
                     </div>
                     <div id="lapBiayaModuleWrap">
@@ -588,7 +724,7 @@
                                 <i class="fa-solid fa-plus"></i> Tambah Komponen Realisasi Biaya
                             </button>
                             <div class="form-group" style="margin-top:8px; margin-bottom:0;">
-                                <label>Catatan Pertanggungjawaban Keuangan / SPJ (Opsional)</label>
+                                <label>Catatan Pertanggungjawaban Keuangan / SPJ</label>
                                 <textarea id="lapBiayaCatatan" rows="2" data-focus-target="modul-biaya" oninput="updateModuleField('biayaModule', 'catatan', this.value, 'modul-biaya')"></textarea>
                             </div>
                         </div>
@@ -596,48 +732,68 @@
 
                     <hr class="divider">
 
-                    <!-- 7. MODUL TERSTRUKTUR 3: ANALISIS MASALAH, RTL & TINDAK LANJUT (PDCA/PDSA) -->
+                    <!-- 9. MODUL 5 (BAB VII): ANALISIS HAMBATAN, AKAR MASALAH, RTL & REALISASI TL (CLOSED-LOOP PDCA) -->
                     <div class="section-head-inline" style="margin-bottom:6px;">
-                        <label class="section-label"><i class="fa-solid fa-arrows-spin"></i> Modul Analisis Masalah, RTL &amp; Tindak Lanjut (PDCA/PDSA)</label>
+                        <label class="section-label"><i class="fa-solid fa-arrows-spin"></i> Modul Bab VII: Analisis Hambatan, Akar Masalah, RTL &amp; Realisasi TL (PDCA)</label>
                     </div>
                     <div class="checkbox-stack" style="margin-bottom:8px;">
                         <label class="check-option">
                             <input type="checkbox" id="lapUseRtlModule" checked onchange="toggleModuleFlag('rtlModule', this.checked, 'modul-rtl')">
-                            <span>Aktifkan Matriks Analisis Masalah, RTL &amp; Tindak Lanjut (Wajib Akreditasi)</span>
+                            <span>Aktifkan Matriks Closed-Loop (Kendala &rarr; 5 Whys &rarr; RTL &rarr; Realisasi TL &rarr; Evaluasi)</span>
                         </label>
                     </div>
                     <div id="lapRtlModuleWrap">
                         <div class="builder-item">
-                            <div class="form-group">
-                                <label>Orientasi Bab &amp; Tabel RTL/TL</label>
-                                <select id="lapRtlOrient" data-focus-target="modul-rtl" onchange="setModuleOrientation('rtl', this.value)">
-                                    <option value="landscape">Landscape (Disarankan)</option>
-                                    <option value="portrait">Portrait</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label>Judul Tabel Analisis Masalah &amp; RTL/TL</label>
-                                <input type="text" id="lapRtlJudul" data-focus-target="modul-rtl" oninput="updateModuleField('rtlModule', 'judul', this.value, 'modul-rtl')">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label>Orientasi Bab &amp; Tabel RTL/TL</label>
+                                    <select id="lapRtlOrient" data-focus-target="modul-rtl" onchange="setModuleOrientation('rtl', this.value)">
+                                        <option value="landscape">Landscape (Disarankan)</option>
+                                        <option value="portrait">Portrait</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label>Judul Tabel Analisis Masalah &amp; RTL/TL</label>
+                                    <input type="text" id="lapRtlJudul" data-focus-target="modul-rtl" oninput="updateModuleField('rtlModule', 'judul', this.value, 'modul-rtl')">
+                                </div>
                             </div>
                             <div id="lapRtlRowsContainer"></div>
                             <button type="button" class="btn btn-xs btn-primary" style="width:100%; margin-top:6px;" onclick="addRtlRow()">
-                                <i class="fa-solid fa-plus"></i> Tambah Baris Masalah &amp; RTL
+                                <i class="fa-solid fa-plus"></i> Tambah Baris Masalah, RTL &amp; TL
                             </button>
                         </div>
                     </div>
 
                     <hr class="divider">
 
-                    <!-- 8. MODUL TERSTRUKTUR 4: DOKUMENTASI FOTO KEGIATAN (KOMPRESI OTOMATIS BROWSER) -->
+                    <!-- 10. OPSI LAMPIRAN BAWAAN (DEFAULT: SEMUA TERPILIH / CHECKED) -->
                     <div class="section-head-inline" style="margin-bottom:6px;">
-                        <label class="section-label"><i class="fa-solid fa-camera"></i> Modul Dokumentasi Foto Kegiatan (Otomatis Kompresi)</label>
+                        <label class="section-label"><i class="fa-solid fa-paperclip"></i> Pengaturan Lampiran Akreditasi (Default Semua Aktif)</label>
                     </div>
                     <div class="checkbox-stack" style="margin-bottom:8px;">
                         <label class="check-option">
                             <input type="checkbox" id="lapUseFotoModule" checked onchange="toggleModuleFlag('fotoModule', this.checked, 'modul-foto')">
-                            <span>Aktifkan Lampiran Dokumentasi Foto Kegiatan</span>
+                            <span>Lampiran Dokumentasi Foto Kegiatan (Kompresi Canvas Otomatis)</span>
+                        </label>
+                        <label class="check-option">
+                            <input type="checkbox" id="lapOptLampNotulensi" checked onchange="toggleDefaultLampiranOption('notulensi', this.checked)">
+                            <span>Lampiran Notulensi / Kronologi Pelaksanaan Kegiatan</span>
+                        </label>
+                        <label class="check-option">
+                            <input type="checkbox" id="lapOptLampHadir" checked onchange="toggleDefaultLampiranOption('daftar_hadir', this.checked)">
+                            <span>Lampiran Daftar Hadir / Rekap Partisipasi Sasaran &amp; LP/LS</span>
+                        </label>
+                        <label class="check-option">
+                            <input type="checkbox" id="lapOptLampUmpanBalik" checked onchange="toggleDefaultLampiranOption('umpan_balik', this.checked)">
+                            <span>Lampiran Rekap Umpan Balik / Keluhan Sasaran &amp; Tindak Lanjut</span>
+                        </label>
+                        <label class="check-option">
+                            <input type="checkbox" id="lapOptLampSmartTool" checked onchange="toggleDefaultLampiranOption('smart_tool', this.checked)">
+                            <span>Lampiran Lembar Kerja &amp; Hasil Perhitungan Instrumen Teknis (Smart Tool)</span>
                         </label>
                     </div>
+
+                    <!-- BUILDER DOKUMENTASI FOTO -->
                     <div id="lapFotoModuleWrap">
                         <div class="builder-item">
                             <div class="form-row">
@@ -666,29 +822,15 @@
                                 </button>
                                 <input type="file" id="inpUploadFotos" accept="image/*" multiple style="display:none;" onchange="handleActivityFotosUpload(event)">
                             </div>
-                            <small class="help-text" style="margin-bottom:6px;">Foto dikompresi otomatis di browser (maks. lebar 960px) agar ringan saat disimpan ke CSV &amp; tajam saat dicetak PDF.</small>
                             <div id="lapFotoItemsContainer"></div>
                         </div>
                     </div>
 
-                    <hr class="divider">
-
-                    <!-- 9. MULTI-LAMPIRAN & TEMPLATE CEPAT BUKTI UDNF -->
-                    <div class="section-head-inline" style="margin-bottom:6px;">
-                        <label class="section-label"><i class="fa-solid fa-paperclip"></i> Lampiran Tambahan &amp; Bukti UDNF</label>
+                    <!-- BUILDER MULTI-LAMPIRAN -->
+                    <div class="section-head-inline" style="margin-top:8px; margin-bottom:6px;">
+                        <label class="section-label">Daftar Isi Multi-Lampiran Aktif</label>
                         <button type="button" class="btn btn-sm btn-primary" style="width:auto;" onclick="addLapLampiran('blank')">
-                            <i class="fa-solid fa-plus-circle"></i> Tambah
-                        </button>
-                    </div>
-                    <div class="preset-bar" style="margin-bottom:8px;">
-                        <button type="button" class="btn btn-xs btn-outline" style="width:auto;" onclick="addLapLampiran('notulensi')">
-                            <i class="fa-solid fa-file-pen"></i> + Template Notulensi
-                        </button>
-                        <button type="button" class="btn btn-xs btn-outline" style="width:auto;" onclick="addLapLampiran('daftar_hadir')">
-                            <i class="fa-solid fa-users-line"></i> + Template Daftar Hadir
-                        </button>
-                        <button type="button" class="btn btn-xs btn-outline" style="width:auto;" onclick="addLapLampiran('umpan_balik')">
-                            <i class="fa-solid fa-comments"></i> + Rekap Umpan Balik
+                            <i class="fa-solid fa-plus-circle"></i> Lampiran Baru
                         </button>
                     </div>
                     <div id="lapLampiransContainer"></div>
@@ -700,14 +842,19 @@
             </div>
         </aside>
 
-        <!-- AREA PREVIEW MULTI-HALAMAN DINAMIS (ANTI-TERPOTONG LANDSCAPE & MENDUKUNG ZOOM) -->
+        <!-- PEMBATAS GESER VERTIKAL (RESIZABLE SPLITTER) ANTARA SIDEBAR DAN PREVIEW -->
+        <div class="workspace-splitter no-print" id="sidebarSplitter" role="separator" aria-orientation="vertical" title="Geser ke kiri atau kanan untuk mengatur lebar panel editor (klik ganda untuk reset)">
+            <div class="splitter-grip"></div>
+        </div>
+
+        <!-- AREA PREVIEW MULTI-HALAMAN DINAMIS -->
         <section class="preview-area" id="previewViewport">
             <div class="preview-canvas" id="previewAreaContainer"></div>
         </section>
     </main>
 
     <!-- ====================================================================== -->
-    <!-- MODAL AI ASSISTANT (GEMINI + GROQ FALLBACK • TERINTEGRASI CSV STANDAR) -->
+    <!-- MODAL AI ASSISTANT v2.0 (SEMANTIC READER, CONTINUITY AUDIT & 20 PRESET)-->
     <!-- ====================================================================== -->
     <div class="ai-modal-backdrop no-print" id="aiAssistantModal" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle" style="display:none;">
         <div class="ai-modal-dialog">
@@ -715,8 +862,8 @@
                 <div class="ai-modal-title-wrap">
                     <i class="fa-solid fa-wand-magic-sparkles"></i>
                     <div>
-                        <h3 id="aiModalTitle">AI Assistant — Penyusun &amp; Auditor Laporan Akreditasi</h3>
-                        <span class="ai-modal-sub" id="aiActiveModeSubtitle">Koneksi aman Cloudflare Workers (Gemini Utama + Groq Fallback) • Terintegrasi CSV Standar KMK 165/2023 &times; ILP &times; CKG</span>
+                        <h3 id="aiModalTitle">AI Assistant v2.0 — Penyusun &amp; Auditor Kontinuitas Laporan</h3>
+                        <span class="ai-modal-sub" id="aiActiveModeSubtitle">Cloudflare Workers Aman (Gemini Utama + Groq Fallback) &bull; Membaca 12 CSV, Regulasi Luas &amp; Hasil Smart Tool</span>
                     </div>
                 </div>
                 <button type="button" class="ai-modal-close" onclick="closeAiModal()" aria-label="Tutup jendela AI">
@@ -725,66 +872,72 @@
             </div>
 
             <div class="ai-modal-body">
-                <!-- KONTEKS STANDAR AKREDITASI AKTIF DARI CSV (OTOMATIS DISUNTIKKAN KE PROMPT AI) -->
+                <!-- KONTEKS STANDAR AKREDITASI + REGULASI LUAS + SMART TOOL -->
                 <div class="ai-catalog-context-box" id="aiCatalogContextBox"></div>
 
-                <!-- PILIHAN AKSI AI: BUAT BARU ATAU REVISI DOKUMEN AKTIF -->
+                <!-- KOTAK DIAGNOSTIK KONTINUITAS OTOMATIS (MENDETEKSI GAP ANTAR-BAB SEBELUM KIRIM KE AI) -->
+                <div class="ai-continuity-box" id="aiContinuityBox" style="display:none;"></div>
+
+                <!-- PILIHAN AKSI AI -->
                 <div class="ai-mode-tabs" role="tablist">
                     <button type="button" class="ai-mode-tab active" id="tabAiGenerate" data-ai-action="generate" onclick="setAiActionMode('generate')">
                         <i class="fa-solid fa-file-circle-plus"></i>
                         <span>
-                            <strong>Susun Laporan Baru</strong>
-                            <small>Buat laporan utuh sesuai EP standar dari kronologi, angka, &amp; file acuan</small>
+                            <strong>Susun Laporan Baru (10 Preset)</strong>
+                            <small>Bangun 8 Bab utuh dari kronologi, file acuan, regulasi luas &amp; Smart Tool</small>
                         </span>
                     </button>
                     <button type="button" class="ai-mode-tab" id="tabAiRevise" data-ai-action="revise" onclick="setAiActionMode('revise')">
                         <i class="fa-solid fa-pen-to-square"></i>
                         <span>
-                            <strong>Revisi / Audit Laporan Aktif</strong>
-                            <small>Periksa kesenjangan bukti Kode D, pertajam analisis, rumus, &amp; RTL/TL</small>
+                            <strong>Edit / Audit Laporan Aktif (10 Preset)</strong>
+                            <small>Baca penuh tulisan Anda, jaga kontinuitas antar-bab &amp; pertajam pemecahan masalah</small>
                         </span>
                     </button>
                 </div>
 
-                <!-- PENGATURAN ENGINE AI & CAKUPAN REVISI -->
+                <!-- ENGINE AI & CAKUPAN REVISI -->
                 <div class="form-row">
                     <div class="form-group">
                         <label>Mesin AI (Otomatis Fallback Aman di Worker)</label>
                         <select id="aiProviderPref">
-                            <option value="auto">Otomatis (Gemini Utama &rarr; Groq GPT-120B/Qwen Fallback)</option>
+                            <option value="auto">Otomatis (Gemini Utama &rarr; Groq GPT-120B/Qwen &rarr; Workers AI)</option>
                             <option value="gemini">Prioritaskan Gemini (Terbaik untuk PDF/Gambar Multimodal)</option>
-                            <option value="groq">Prioritaskan Groq (Sangat Cepat untuk Teks, Excel, &amp; CSV)</option>
+                            <option value="groq">Prioritaskan Groq (Sangat Cepat untuk Teks, Excel &amp; CSV)</option>
                         </select>
                     </div>
                     <div class="form-group" id="aiReviseScopeWrap" style="display:none;">
-                        <label>Cakupan Revisi Laporan Aktif</label>
+                        <label>Cakupan Edit / Audit Laporan Aktif</label>
                         <select id="aiReviseScope">
-                            <option value="auto">Otomatis Sesuai Instruksi (Pertahankan bagian lain)</option>
-                            <option value="all">Revisi Menyeluruh &amp; Audit Kelengkapan Bukti EP (Kode D)</option>
-                            <option value="ringkasan_pelaksanaan">Hanya Ringkasan Eksekutif, Pendahuluan &amp; Pelaksanaan</option>
-                            <option value="capaian_biaya">Hanya Matriks Capaian Indikator, Tabel Spesifik &amp; Realisasi Biaya</option>
-                            <option value="evaluasi_rtl">Hanya Analisis Masalah, RTL/TL &amp; Lampiran Bukti D</option>
+                            <option value="auto">Otomatis Sesuai Instruksi + Jaga Kontinuitas Antar-Bab</option>
+                            <option value="kontinuitas_penuh">Audit Penuh Benang Merah Bab I–VIII, Bukti Kode D &amp; Jebakan Surveior</option>
+                            <option value="pendahuluan_pelaksanaan">Fokus Bab I–II (Standar Ideal, Regulasi Luas &amp; Tabel Operasional)</option>
+                            <option value="capaian_biaya">Fokus Bab III &amp; VI (Capaian Indikator &amp; Realisasi Anggaran)</option>
+                            <option value="evaluasi_4d_lpls">Fokus Bab IV (Evaluasi 4+1 Dimensi, Perubahan &amp; Keterlibatan LP/LS)</option>
+                            <option value="smart_tool_rtl">Fokus Bab V &amp; VII (Sinkronisasi Smart Tool, 5 Whys, RTL &amp; TL)</option>
                         </select>
                     </div>
                 </div>
 
-                <!-- INPUT NARASI / INSTRUKSI USER -->
+                <!-- INPUT NARASI + 10 PRESET CEPAT PER MODE -->
                 <div class="form-group">
                     <div class="section-head-inline" style="margin-bottom:4px;">
-                        <label id="lblAiPrompt" style="margin-bottom:0;">Kronologi / Data Hasil Kegiatan &amp; Instruksi Penyusunan</label>
+                        <label id="lblAiPrompt" style="margin-bottom:0;">Kronologi / Instruksi Penyusunan atau Penyuntingan</label>
                         <span class="ai-security-pill"><i class="fa-solid fa-shield-halved"></i> Terhubung Aman</span>
                     </div>
-                    <textarea id="aiPromptInput" rows="5" placeholder="Ceritakan singkat kegiatan yang telah dilakukan (tanggal, lokasi, jumlah sasaran vs target, hasil pemeriksaan/diskusi, kendala, realisasi biaya) atau unggah file KAK/RPK/rekap Excel/foto catatan Anda..."></textarea>
+                    <textarea id="aiPromptInput" rows="5" placeholder="Ketik instruksi Anda atau klik salah satu dari 10 pilihan cepat di bawah..."></textarea>
 
-                    <!-- CONTOH PROMPT CEPAT -->
+                    <div class="ai-quick-header">
+                        <small id="aiQuickCountLabel">Pilihan Cepat Narasi AI (10 Preset Relevan):</small>
+                    </div>
                     <div class="ai-quick-prompts" id="aiQuickPrompts"></div>
                 </div>
 
-                <!-- UNGGAH BERKAS ACUAN (PDF, WORD, EXCEL, CSV, TXT, GAMBAR — MAKS 4 MB) -->
+                <!-- UNGGAH BERKAS ACUAN -->
                 <div class="form-group">
                     <div class="section-head-inline" style="margin-bottom:5px;">
                         <label style="margin-bottom:0;"><i class="fa-solid fa-paperclip"></i> Unggah File Acuan (Opsional — Maks. Total 4 MB)</label>
-                        <button type="button" class="btn btn-xs btn-ghost" id="btnResetAiFiles" style="width:auto; display:none;" onclick="resetAiReferenceFiles()" title="Hapus seluruh file acuan terpilih">
+                        <button type="button" class="btn btn-xs btn-ghost" id="btnResetAiFiles" style="width:auto; display:none;" onclick="resetAiReferenceFiles()">
                             <i class="fa-solid fa-rotate-left"></i> Reset File
                         </button>
                     </div>
@@ -799,19 +952,22 @@
                     <div class="ai-file-list" id="aiFileListContainer"></div>
                 </div>
 
-                <!-- PENGATURAN PENGAMAN PENERAPAN AI -->
+                <!-- PENGAMAN PENERAPAN HASIL AI -->
                 <div class="checkbox-stack" style="margin-bottom:0.75rem;">
                     <label class="check-option">
                         <input type="checkbox" id="aiKeepIdentity" checked>
-                        <span>Pertahankan Identitas Instansi, Kepala Puskesmas, Penanggung Jawab &amp; Foto yang sudah diunggah</span>
+                        <span>Pertahankan Identitas Instansi, Kepala Puskesmas, Penanggung Jawab &amp; Foto Kegiatan saat ini</span>
+                    </label>
+                    <label class="check-option">
+                        <input type="checkbox" id="aiIncludeSmartToolData" checked>
+                        <span>Sertakan hasil perhitungan Smart Tool aktif sebagai bahan analisis Bab V &amp; Bab VII (RTL)</span>
                     </label>
                     <label class="check-option">
                         <input type="checkbox" id="aiAutoSyncSummary" checked>
-                        <span>Otomatis sinkronkan ringkasan capaian indikator, rumus hitung &amp; serapan biaya ke Ringkasan Eksekutif</span>
+                        <span>Otomatis sinkronkan Ringkasan Eksekutif &amp; pastikan kontinuitas antar-bab I s.d. VIII</span>
                     </label>
                 </div>
 
-                <!-- KOTAK STATUS PROSES & RINGKASAN ANALISIS AI -->
                 <div class="ai-status-box" id="aiStatusBox" style="display:none;"></div>
             </div>
 
@@ -829,12 +985,14 @@
         </div>
     </div>
 
-    <!-- Pustaka Client-Side untuk Membaca File Acuan Excel (.xlsx/.xls) & Word (.docx) -->
+    <!-- Pustaka Client-Side untuk Membaca Excel (.xlsx/.xls) & Word (.docx) -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
-    <script src="js-core-presets.js?v=1.1"></script>
-    <script src="js-builders.js?v=1.1"></script>
-    <script src="js-preview-pagination.js?v=1.1"></script>
-    <script src="js-csv-ai.js?v=1.1"></script>
+    <!-- 5 Modul Aplikasi Terstruktur -->
+    <script src="js-core-presets.js?v=2.0"></script>
+    <script src="js-smart-tools.js?v=2.0"></script>
+    <script src="js-builders.js?v=2.0"></script>
+    <script src="js-preview-pagination.js?v=2.0"></script>
+    <script src="js-csv-ai.js?v=2.0"></script>
 </body>
 </html>

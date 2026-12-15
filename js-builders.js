@@ -1,34 +1,54 @@
 // ==========================================================================
-// Laporan Kegiatan Akreditasi Puskesmas Builder Pro v1.1 by Anwar Hidayat
-// Modul 2/4: Navigator 2-Arah CSV Standar Akreditasi, Sinkronisasi Form,
-//            Checklist Bukti D, Builder Bab/Sub-Bab/Tabel, Kalkulator
-//            Capaian & Biaya, Matriks RTL, Kompresor Foto Canvas & UDNF
+// Laporan Kegiatan Akreditasi Puskesmas Builder Pro v2.0 by Anwar Hidayat
+// Modul 3/5: Navigator 3-Arah (12 CSV Relasional), Penerapan 1-Klik 8 Bab,
+//            Checklist Kode D, Builder Bab/Sub-Bab/Multi-Tabel, Modul Capaian,
+//            Evaluasi 4+1 Dimensi, Evaluasi LP/LS, Realisasi Biaya, Closed-Loop
+//            RTL/TL, Kompresor Foto Canvas & 5 Opsi Lampiran Bawaan
 // ==========================================================================
 
 var MODULE_LABELS = {
     capaian: 'Capaian Target vs Realisasi',
-    biaya: 'Realisasi Anggaran & SPJ',
-    rtl: 'Analisis Masalah & RTL/TL',
+    evaluasi4d: 'Evaluasi 4+1 Dimensi',
+    lpls: 'Evaluasi LP/LS',
+    smarttool: 'Smart Tool Teknis',
+    biaya: 'Realisasi Biaya & SPJ',
+    rtl: 'Closed-Loop RTL/TL',
     foto: 'Dokumentasi Foto',
-    udnf: 'Bukti UDNF / Lampiran'
+    notulensi: 'Notulensi',
+    hadir: 'Daftar Hadir',
+    umpanbalik: 'Umpan Balik'
+};
+
+var TOOL_GROUP_MAP = {
+    mutu_risk: ['T25_INM_IMPP_IMPEL', 'T26_MR_FMEA', 'T27_AUDIT_6SKP', 'T28_IKP_BUDAYA_KP', 'T29_PPI_ICRA_KLB', 'T17_PKP_AUDIT_RTM_TPCB'],
+    mfk_k3: ['T12_HRA_K3', 'T13_MFK_INSPEKSI', 'T14_B3_IPAL', 'T15_HVA_APAR', 'T16_ASPAK_UTILITAS'],
+    sdm_doc: ['T01_USG_PKP', 'T02_SKM_IKM', 'T03_KODE_ETIK', 'T04_DOC_CTRL', 'T05_JARINGAN', 'T06_SIP_AUDIT', 'T07_DILEMA_ETIK', 'T08_ABK_KREDENSIAL', 'T09_SKP_KEPUASAN_PEG', 'T10_FILE_KEPEGAWAIAN', 'T11_ORIENTASI'],
+    ilp_ckg_ppn: ['T18_SMD_SUPERVISI', 'T19_CKG_WILAYAH', 'T20_UKM_ESENSIAL_PENG', 'T24_PPN_EPIDEMIOLOGI'],
+    ukp_lab_farm: ['T21_AUDIT_UKP_KLINIS', 'T22_AUDIT_RME', 'T23_LAB_FARMASI']
 };
 
 // ==========================================================================
-// BAGIAN 1: NAVIGATOR 2-ARAH CSV STANDAR AKREDITASI (KMK 165/2023 x ILP)
+// BAGIAN 1: NAVIGATOR 3-ARAH (12 FILE CSV RELASIONAL)
 // ==========================================================================
 
 function setGuidanceDirection(dir) {
-    currentGuidanceDir = (dir === 'by_ep') ? 'by_ep' : 'by_klaster';
+    if (dir !== 'by_ep' && dir !== 'by_map') dir = 'by_klaster';
+    currentGuidanceDir = dir;
 
     var tabK = document.getElementById('tabDirByKlaster');
     var tabE = document.getElementById('tabDirByEP');
+    var tabM = document.getElementById('tabDirByMap');
     var wrapK = document.getElementById('filterByKlasterWrap');
     var wrapE = document.getElementById('filterByBabWrap');
+    var wrapM = document.getElementById('filterByMapWrap');
 
-    if (tabK) tabK.classList.toggle('active', currentGuidanceDir === 'by_klaster');
-    if (tabE) tabE.classList.toggle('active', currentGuidanceDir === 'by_ep');
-    if (wrapK) wrapK.style.display = (currentGuidanceDir === 'by_klaster') ? 'block' : 'none';
-    if (wrapE) wrapE.style.display = (currentGuidanceDir === 'by_ep') ? 'block' : 'none';
+    if (tabK) tabK.classList.toggle('active', dir === 'by_klaster');
+    if (tabE) tabE.classList.toggle('active', dir === 'by_ep');
+    if (tabM) tabM.classList.toggle('active', dir === 'by_map');
+
+    if (wrapK) wrapK.style.display = (dir === 'by_klaster') ? 'block' : 'none';
+    if (wrapE) wrapE.style.display = (dir === 'by_ep') ? 'block' : 'none';
+    if (wrapM) wrapM.style.display = (dir === 'by_map') ? 'block' : 'none';
 
     onCatalogFilterChange();
 }
@@ -41,10 +61,11 @@ function clearCatalogSearch() {
 }
 
 function getFilteredCatalogItems() {
-    var source = accreditationCatalog.length ? accreditationCatalog : FALLBACK_CATALOG_ENTRIES;
+    var source = getAllUnifiedCatalogRecords();
     var q = (document.getElementById('catalogSearchInput') ? document.getElementById('catalogSearchInput').value : '').trim().toLowerCase();
     var klasterVal = document.getElementById('lapBidangFilter') ? document.getElementById('lapBidangFilter').value : 'all';
     var babVal = document.getElementById('lapBabFilter') ? document.getElementById('lapBabFilter').value : 'all';
+    var toolGroupVal = document.getElementById('lapToolFilter') ? document.getElementById('lapToolFilter').value : 'all';
 
     var clearBtn = document.getElementById('btnClearCatalogSearch');
     if (clearBtn) clearBtn.style.display = q ? 'inline-flex' : 'none';
@@ -56,13 +77,19 @@ function getFilteredCatalogItems() {
             if (item.klaster_ilp !== klasterVal) return false;
         }
         if (currentGuidanceDir === 'by_ep' && babVal !== 'all') {
-            if (String(item.bab || '').indexOf(babVal) === -1) return false;
+            if (String(item.bab || '') !== babVal) return false;
+        }
+        if (currentGuidanceDir === 'by_map' && toolGroupVal !== 'all') {
+            var allowedTools = TOOL_GROUP_MAP[toolGroupVal] || [];
+            if (allowedTools.indexOf(item.id_tool_utama) === -1) return false;
         }
         if (tokens.length > 0) {
             var haystack = [
                 item.id_katalog, item.bab, item.standar, item.kriteria, item.ep_kode,
-                item.label_klaster, item.nama_laporan, item.ringkasan_standar,
-                item.kata_kunci_cari, item.template_tabel_judul
+                item.label_klaster, item.unit_tim, item.nama_laporan, item.id_tool_utama,
+                (item.id_tool_pendukung || []).join(' '), item.regulasi_inti, item.regulasi_lengkap,
+                item.bab_ep_pendukung, item.jenis_relasi, item.kata_kunci_cari,
+                item.tabel_utama_judul, item.tabel_sekunder_judul
             ].join(' ').toLowerCase();
             for (var t = 0; t < tokens.length; t++) {
                 if (haystack.indexOf(tokens[t]) === -1) return false;
@@ -83,7 +110,7 @@ function onCatalogFilterChange() {
     if (countEl) countEl.textContent = String(items.length);
 
     if (items.length === 0) {
-        sel.innerHTML = '<option value="">-- Tidak ada standar yang cocok dengan kata kunci --</option>';
+        sel.innerHTML = '<option value="">-- Tidak ada katalog yang cocok dengan filter --</option>';
         renderGuidanceDetails();
         return;
     }
@@ -93,9 +120,14 @@ function onCatalogFilterChange() {
     for (var i = 0; i < items.length; i++) {
         var it = items[i];
         if (it.id_katalog === prevSelectedId) hasPrev = true;
-        var optLabel = (currentGuidanceDir === 'by_ep')
-            ? ('[' + it.bab + ' • ' + it.ep_kode + '] ' + it.nama_laporan)
-            : ('[' + it.label_klaster.split('—')[0].trim() + '] ' + it.nama_laporan + ' (' + it.kriteria + ')');
+        var optLabel = '';
+        if (currentGuidanceDir === 'by_ep') {
+            optLabel = '[' + it.bab + ' • ' + it.ep_kode + '] ' + it.nama_laporan;
+        } else if (currentGuidanceDir === 'by_map') {
+            optLabel = '[' + (it.id_tool_utama || '').split('_')[0] + ' • ' + it.bab + ' ' + it.kriteria + '] ' + it.nama_laporan;
+        } else {
+            optLabel = '[' + it.label_klaster.split('—')[0].trim() + '] ' + it.nama_laporan + ' (' + it.kriteria + ')';
+        }
         html += '<option value="' + escapeHtml(it.id_katalog) + '">' + escapeHtml(optLabel) + '</option>';
     }
     sel.innerHTML = html;
@@ -118,175 +150,204 @@ function renderGuidanceDetails() {
     var item = getSelectedCatalogItem();
 
     if (!item) {
-        box.innerHTML = '<div class="help-text" style="text-align:center; padding:12px 6px;">Tidak ada standar akreditasi yang cocok. Hapus kata kunci pencarian atau pilih "Semua Klaster / Semua Bab".</div>';
+        box.innerHTML = '<div class="help-text" style="text-align:center; padding:12px 6px;">Tidak ada standar yang cocok. Hapus kata kunci pencarian atau pilih "Semua Klaster / Semua Bab".</div>';
         return;
     }
 
     var modeMeta = DOC_MODE_META[item.mode_laporan] || DOC_MODE_META.kegiatan;
+    var toolDef = (typeof SMART_TOOLS_DEF !== 'undefined' && SMART_TOOLS_DEF[item.id_tool_utama]) ? SMART_TOOLS_DEF[item.id_tool_utama] : null;
+    var toolLabel = toolDef ? (toolDef.id.split('_')[0] + ': ' + toolDef.name) : (item.id_tool_utama || '-');
 
-    var modHtml = (item.modul_aktif || []).map(function (m) {
-        return '<span class="bp-mod-chip"><i class="fa-solid fa-check"></i> ' + escapeHtml(MODULE_LABELS[m] || m) + '</span>';
-    }).join('');
-
-    var colHtml = (item.template_tabel_kolom || []).map(function (c) {
+    var col1Html = (item.tabel_utama_kolom || []).map(function (c) {
         return '<span class="bp-col-chip">' + escapeHtml(c) + '</span>';
     }).join('');
+
+    var col2Html = (item.tabel_sekunder_kolom && item.tabel_sekunder_kolom.length)
+        ? ('<div style="margin-top:5px; font-size:0.68rem; font-weight:600; color:#334155;">' + escapeHtml(item.tabel_sekunder_judul || 'Tabel Sekunder') + ':</div>' +
+           '<div class="bp-col-chips">' + item.tabel_sekunder_kolom.map(function (c) { return '<span class="bp-col-chip">' + escapeHtml(c) + '</span>'; }).join('') + '</div>')
+        : '';
 
     var buktiHtml = (item.bukti_d_wajib || []).map(function (b) {
         return '<li>' + escapeHtml(b) + '</li>';
     }).join('');
 
+    var crossHtml = item.bab_ep_pendukung
+        ? '<div class="bp-section">' +
+              '<div class="bp-section-title"><i class="fa-solid fa-diagram-project"></i> Peta Silang ILP &harr; Akreditasi (01-Mapping)</div>' +
+              '<div class="bp-flow-box">' +
+                  '<div><strong>EP Pendukung Terkait:</strong> ' + escapeHtml(item.bab_ep_pendukung) + '</div>' +
+                  '<div><strong>LP Pendukung:</strong> ' + escapeHtml((item.klaster_pendukung_lp || []).join(', ') || '-') + '</div>' +
+                  '<div><strong>Mitra LS:</strong> ' + escapeHtml((item.mitra_lintas_sektor_ls || []).join(', ') || '-') + '</div>' +
+                  (item.dampak_silang_akreditasi ? '<div style="margin-top:2px;"><em>' + escapeHtml(item.dampak_silang_akreditasi) + '</em></div>' : '') +
+              '</div>' +
+          '</div>'
+        : '';
+
+    var jebakanHtml = item.jebakan_surveior
+        ? '<div class="bp-section">' +
+              '<div class="bp-section-title" style="color:#b91c1c;"><i class="fa-solid fa-triangle-exclamation"></i> Jebakan Surveior &amp; Telusur W/O/S</div>' +
+              '<div class="bp-warn-box">' +
+                  '<div><strong>Hindari:</strong> ' + escapeHtml(item.jebakan_surveior) + '</div>' +
+                  (item.telusur_w_o_s ? '<div style="margin-top:3px;"><strong>Fokus Telusur:</strong> ' + escapeHtml(item.telusur_w_o_s) + '</div>' : '') +
+              '</div>' +
+          '</div>'
+        : '';
+
     box.innerHTML =
         '<div class="bp-badges">' +
             '<span class="bp-badge bp-badge-ep"><i class="fa-solid fa-bookmark"></i> ' + escapeHtml(item.bab + ' • ' + item.ep_kode) + '</span>' +
             '<span class="bp-badge bp-badge-rdows">RDOWS: ' + escapeHtml(item.kode_rdows) + '</span>' +
-            '<span class="bp-badge bp-badge-mode">Mode: ' + escapeHtml(modeMeta.label) + '</span>' +
+            '<span class="bp-badge bp-badge-mode">' + escapeHtml(modeMeta.label) + '</span>' +
             '<span class="bp-badge bp-badge-klaster">' + escapeHtml(item.label_klaster) + '</span>' +
+            '<span class="bp-badge bp-badge-tool"><i class="fa-solid fa-calculator"></i> ' + escapeHtml(toolLabel) + '</span>' +
         '</div>' +
         '<div class="bp-title">' + escapeHtml(item.nama_laporan) + '</div>' +
-        '<div class="bp-summary">' + escapeHtml(item.ringkasan_standar) + '</div>' +
+        '<div class="bp-summary"><strong>Standar Ideal:</strong> ' + escapeHtml(item.standar_ideal_operasional || item.pokok_pikiran_kunci) + '</div>' +
 
         '<div class="bp-section">' +
-            '<div class="bp-section-title"><i class="fa-solid fa-cubes"></i> 1. Modul Otomatis &amp; Bentuk Tabel Spesifik</div>' +
-            '<div class="bp-mod-chips">' + modHtml + '</div>' +
-            '<div style="margin-top:4px; font-size:0.69rem; font-weight:600; color:#334155;">' + escapeHtml(item.template_tabel_judul || 'Tabel Data Utama') + ':</div>' +
-            '<div class="bp-col-chips">' + colHtml + '</div>' +
+            '<div class="bp-section-title"><i class="fa-solid fa-scale-balanced"></i> Landasan Regulasi Luas</div>' +
+            '<div class="bp-reg-box">' + escapeHtml(item.regulasi_lengkap || item.regulasi_inti) + '</div>' +
+        '</div>' +
+
+        crossHtml +
+
+        '<div class="bp-section">' +
+            '<div class="bp-section-title"><i class="fa-solid fa-table"></i> Multi-Tabel Spesifik Otomatis (Bab II)</div>' +
+            '<div style="font-size:0.68rem; font-weight:600; color:#334155;">' + escapeHtml(item.tabel_utama_judul) + ':</div>' +
+            '<div class="bp-col-chips">' + col1Html + '</div>' +
+            col2Html +
         '</div>' +
 
         '<div class="bp-section">' +
-            '<div class="bp-section-title"><i class="fa-solid fa-list-check"></i> 2. Bukti Dokumen Wajib (Kode D) Agar Lolos Survei</div>' +
+            '<div class="bp-section-title"><i class="fa-solid fa-list-check"></i> Bukti Dokumen Wajib (Kode D)</div>' +
             '<ul class="bp-list">' + buktiHtml + '</ul>' +
         '</div>' +
 
         '<div class="bp-section">' +
-            '<div class="bp-section-title"><i class="fa-solid fa-calculator"></i> 3. Cara Mengisi &amp; Rumus Perhitungan</div>' +
-            '<div class="bp-calc-box">' + escapeHtml(item.cara_isi_dan_hitung) + '</div>' +
+            '<div class="bp-section-title"><i class="fa-solid fa-calculator"></i> Cara Pengisian, Rumus &amp; Evaluasi 4D/LP-LS</div>' +
+            '<div class="bp-calc-box">' +
+                '<div><strong>Rumus/Isi:</strong> ' + escapeHtml(item.cara_isi_dan_hitung) + '</div>' +
+                (item.panduan_evaluasi_4dimensi ? '<div style="margin-top:3px;"><strong>Eval 4+1D:</strong> ' + escapeHtml(item.panduan_evaluasi_4dimensi) + '</div>' : '') +
+            '</div>' +
         '</div>' +
 
+        jebakanHtml +
+
         '<div class="bp-section">' +
-            '<div class="bp-section-title"><i class="fa-solid fa-route"></i> 4. Alur Pelaporan &amp; Pertanggungjawaban</div>' +
-            '<div class="bp-flow-box">' +
-                '<div><strong>Alur:</strong> ' + escapeHtml(item.alur_pelaporan) + '</div>' +
-                '<div style="margin-top:3px;"><strong>Pertanggungjawaban:</strong> ' + escapeHtml(item.pertanggungjawaban) + '</div>' +
-            '</div>' +
+            '<div class="bp-section-title"><i class="fa-solid fa-route"></i> Alur Pelaporan &amp; Pertanggungjawaban</div>' +
+            '<div class="bp-flow-box">' + escapeHtml(item.alur_pelaporan_dan_tanggungjawab) + '</div>' +
         '</div>';
+
+    // Sinkronkan Smart Tool panel secara halus agar staf langsung melihat tool terkait
+    if (typeof syncSmartToolsForActiveCatalog === 'function') {
+        syncSmartToolsForActiveCatalog(item);
+    }
 }
 
-function buildSkeletonSectionsFromCatalog(item) {
+function build8BabSkeletonFromCatalog(item) {
     var yr = getDefaultYear();
-    var mods = item.modul_aktif || [];
-    var hasCapaian = mods.indexOf('capaian') >= 0;
+    var mods = item.modul_otomatis || [];
     var hasBiaya = mods.indexOf('biaya') >= 0;
-    var hasRtl = mods.indexOf('rtl') >= 0;
 
-    var cols = (item.template_tabel_kolom && item.template_tabel_kolom.length)
-        ? item.template_tabel_kolom.slice()
+    var cols1 = (item.tabel_utama_kolom && item.tabel_utama_kolom.length)
+        ? item.tabel_utama_kolom.slice()
         : ['No', 'Uraian', 'Target', 'Realisasi', 'Keterangan'];
-    var sampleRow = cols.map(function (c, idx) {
-        if (idx === 0) return '1';
-        return '[Isi ' + c + ']';
-    });
+    var row1 = cols1.map(function (c, i) { return i === 0 ? '1' : '[Isi ' + c + ']'; });
 
-    var sections = [
+    var bab2Tables = [{
+        judul: item.tabel_utama_judul || ('Tabel 1. Data Utama ' + item.nama_laporan),
+        cols: cols1,
+        rows: [row1]
+    }];
+
+    if (item.tabel_sekunder_kolom && item.tabel_sekunder_kolom.length > 0) {
+        var cols2 = item.tabel_sekunder_kolom.slice();
+        var row2 = cols2.map(function (c, i) { return i === 0 ? '1' : '[Isi ' + c + ']'; });
+        bab2Tables.push({
+            judul: item.tabel_sekunder_judul || ('Tabel 2. Rincian Pendukung ' + item.nama_laporan),
+            cols: cols2,
+            rows: [row2]
+        });
+    }
+
+    var regList = String(item.regulasi_lengkap || item.regulasi_inti || '')
+        .split(';')
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean)
+        .map(function (s, idx) { return (idx + 1) + '. ' + s; })
+        .join('\n');
+
+    return [
         {
             judul: 'PENDAHULUAN',
-            intro: 'Laporan ini disusun sebagai bukti pelaksanaan dan pertanggungjawaban (Kode D) dalam rangka pemenuhan Standar Akreditasi Puskesmas KMK HK.01.07/MENKES/165/2023 pada ' + item.bab + ' Standar ' + item.standar + ' Kriteria ' + item.kriteria + ' (' + item.ep_kode + ') yang terintegrasi dengan penyelenggaraan Integrasi Layanan Primer (ILP) Tahun ' + yr + '.\n\nRuang lingkup standar: ' + item.ringkasan_standar,
-            orientation: 'portrait',
-            role: 'normal',
-            tables: [],
+            intro: 'Laporan ini disusun sebagai bukti dokumen resmi (Kode D) dan pertanggungjawaban pelaksanaan pada ' + item.label_klaster + ' (' + (item.unit_tim || item.sub_unit_pelaksana) + ') guna memenuhi Standar Akreditasi Puskesmas KMK HK.01.07/MENKES/165/2023 pada ' + item.bab + ' Standar ' + item.standar + ' Kriteria ' + item.kriteria + ' (' + item.ep_kode + ')' + (item.bab_ep_pendukung ? (' serta mendukung pemenuhan ' + item.bab_ep_pendukung) : '') + '.',
+            orientation: 'portrait', role: 'normal', tables: [],
             subs: [
-                {
-                    judul: 'Dasar Hukum dan Acuan',
-                    isi: '1. Undang-Undang Nomor 17 Tahun 2023 tentang Kesehatan dan PP Nomor 28 Tahun 2024.\n2. Peraturan Menteri Kesehatan Nomor 34 Tahun 2022 tentang Akreditasi Puskesmas dan KMK Nomor HK.01.07/MENKES/165/2023 (' + item.bab + ' — ' + item.ep_kode + ').\n3. Peraturan Menteri Kesehatan Nomor 19 Tahun 2024 tentang Penyelenggaraan Puskesmas (ILP) serta kebijakan Program Cek Kesehatan Gratis (CKG).\n4. RPK dan KAK/KAP terkait pada ' + item.label_klaster + ' Tahun ' + yr + '.',
-                    orientation: 'inherit',
-                    tables: []
-                },
-                {
-                    judul: 'Tujuan Pelaporan',
-                    isi: '1. Mendokumentasikan realisasi pelaksanaan kegiatan/program sesuai jadwal, sasaran, dan standar prosedur operasional.\n2. Menyajikan hasil pengukuran capaian indikator, analisis data, dan evaluasi hambatan.\n3. Merumuskan Rencana Tindak Lanjut (RTL) dan bukti perbaikan berkelanjutan (siklus PDCA/PDSA).',
-                    orientation: 'inherit',
-                    tables: []
-                }
+                { judul: 'Landasan Regulasi dan Dasar Pelaksanaan', isi: regList || ('1. UU No. 17 Tahun 2023 tentang Kesehatan.\n2. PMK No. 19 Tahun 2024 tentang Penyelenggaraan Puskesmas (ILP).\n3. KMK No. HK.01.07/MENKES/165/2023 (' + item.ep_kode + ').'), orientation: 'inherit', tables: [] },
+                { judul: 'Gambaran Standar Ideal Pelaksanaan', isi: item.standar_ideal_operasional || item.pokok_pikiran_kunci || 'Pelaksanaan kegiatan mengikuti standar prosedur operasional, KAK, dan pedoman teknis Kemenkes.', orientation: 'inherit', tables: [] },
+                { judul: 'Tujuan Pelaporan', isi: '1. Menyajikan realisasi tahapan pelaksanaan dan capaian indikator kuantitatif dibandingkan target.\n2. Mengevaluasi ketepatan metode, sasaran, waktu, tempat, SDM serta keterlibatan Lintas Program dan Lintas Sektor.\n3. Mendokumentasikan hasil perhitungan instrumen teknis (Smart Tool), realisasi biaya, akar masalah, RTL & realisasi tindak lanjut (PDCA/PDSA).', orientation: 'inherit', tables: [] }
             ]
         },
         {
-            judul: 'PELAKSANAAN DAN REKAPITULASI DATA UTAMA',
-            intro: 'Pelaksanaan kegiatan/program pada ' + item.label_klaster + ' didokumentasikan menggunakan matriks standar berikut (Panduan pengisian & rumus: ' + item.cara_isi_dan_hitung + '):',
-            orientation: cols.length >= 6 ? 'landscape' : 'portrait',
+            judul: 'PELAKSANAAN KEGIATAN DAN REKAPITULASI DATA UTAMA',
+            intro: 'Tahapan pelaksanaan ideal: ' + (item.tahapan_pelaksanaan_ideal || 'Dilaksanakan melalui siklus PDCA/PDSA.') + '\n\nRekapitulasi data operasional pelaksanaan disajikan pada tabel terstruktur berikut (Panduan perhitungan: ' + (item.cara_isi_dan_hitung || '-') + '):',
+            orientation: cols1.length >= 6 ? 'landscape' : 'portrait',
             role: 'normal',
-            tables: [
-                {
-                    judul: item.template_tabel_judul || ('Tabel 1. Rekapitulasi Data ' + item.nama_laporan),
-                    cols: cols,
-                    rows: [sampleRow]
-                }
-            ],
+            tables: bab2Tables,
             subs: []
+        },
+        {
+            judul: 'HASIL DAN CAPAIAN INDIKATOR (TARGET VS REALISASI)',
+            intro: 'Perbandingan target yang ditetapkan terhadap realisasi aktual diukur secara objektif pada tabel capaian berikut:',
+            orientation: 'landscape', role: 'capaian', tables: [], subs: []
+        },
+        {
+            judul: 'EVALUASI KETEPATAN (4+1 DIMENSI) DAN KETERLIBATAN LP/LS',
+            intro: 'Evaluasi ketepatan metode, sasaran, waktu, tempat & pelaksana beserta usulan perubahannya, serta evaluasi dukungan, hambatan, masukan, RTL & TL keterlibatan Lintas Program dan Lintas Sektor:',
+            orientation: 'landscape', role: 'eval4d', tables: [], subs: []
+        },
+        {
+            judul: 'HASIL PERHITUNGAN INSTRUMEN TEKNIS BIDANG (SMART TOOL)',
+            intro: 'Ringkasan analisis instrumen teknis terkait standar ' + item.kriteria + ' (' + item.id_tool_utama + ') yang mendukung pengambilan keputusan perbaikan:',
+            orientation: 'landscape', role: 'smarttool', tables: [], subs: []
+        },
+        {
+            judul: 'REALISASI ANGGARAN DAN PERTANGGUNGJAWABAN BIAYA',
+            intro: hasBiaya
+                ? ('Realisasi penggunaan anggaran dibandingkan terhadap pagu DPA/RBA/KAK Tahun ' + yr + ' disajikan sebagai berikut:')
+                : 'Pelaksanaan kegiatan/program ini terintegrasi dengan operasional rutin tanpa pembiayaan khusus tambahan (atau aktifkan modul Realisasi Biaya bila terdapat belanja langsung).',
+            orientation: 'landscape', role: 'biaya', tables: [], subs: []
+        },
+        {
+            judul: 'ANALISIS KENDALA, AKAR MASALAH, RTL DAN TINDAK LANJUT (PDCA/PDSA)',
+            intro: 'Seluruh kesenjangan capaian (Bab III), deviasi ketepatan dan hambatan LP/LS (Bab IV), serta temuan instrumen teknis (Bab V) dianalisis akar penyebabnya dan ditindaklanjuti pada matriks closed-loop berikut:',
+            orientation: 'landscape', role: 'rtl', tables: [], subs: []
+        },
+        {
+            judul: 'PENUTUP',
+            intro: 'Demikian ' + item.nama_laporan + ' ini disusun sebagai bukti dokumen akreditasi (' + item.ep_kode + '). Alur pelaporan dan pertanggungjawaban: ' + (item.alur_pelaporan_dan_tanggungjawab || 'Disampaikan kepada Kepala Puskesmas & dibahas di Lokmin/RTM.'),
+            orientation: 'portrait', role: 'normal', tables: [], subs: []
         }
     ];
-
-    if (hasCapaian) {
-        sections.push({
-            judul: 'HASIL DAN CAPAIAN INDIKATOR (TARGET VS REALISASI)',
-            intro: 'Perbandingan target yang ditetapkan terhadap realisasi capaian disajikan secara terukur pada tabel berikut:',
-            orientation: 'landscape',
-            role: 'capaian',
-            tables: [],
-            subs: []
-        });
-    }
-
-    if (hasBiaya) {
-        sections.push({
-            judul: 'REALISASI ANGGARAN DAN PERTANGGUNGJAWABAN BIAYA',
-            intro: 'Realisasi penggunaan anggaran dibandingkan terhadap pagu DPA/RBA/KAK disajikan sebagai berikut:',
-            orientation: 'landscape',
-            role: 'biaya',
-            tables: [],
-            subs: []
-        });
-    }
-
-    if (hasRtl) {
-        sections.push({
-            judul: 'EVALUASI, ANALISIS MASALAH DAN RENCANA TINDAK LANJUT (PDCA/PDSA)',
-            intro: 'Berdasarkan hasil evaluasi capaian, temuan lapangan, dan umpan balik sasaran, disusun analisis akar masalah serta Rencana Tindak Lanjut (RTL) berikut:',
-            orientation: 'landscape',
-            role: 'rtl',
-            tables: [],
-            subs: []
-        });
-    }
-
-    sections.push({
-        judul: 'PENUTUP',
-        intro: 'Demikian ' + item.nama_laporan + ' ini disusun dengan sebenar-benarnya sebagai bukti pemenuhan standar akreditasi (' + item.ep_kode + '). Alur tindak lanjut dan pelaporan: ' + item.alur_pelaporan,
-        orientation: 'portrait',
-        role: 'normal',
-        tables: [],
-        subs: []
-    });
-
-    return sections;
 }
 
 function applySelectedGuidanceToReport(skipConfirm) {
     var item = getSelectedCatalogItem();
     if (!item) {
-        alert('Pilih terlebih dahulu salah satu laporan / EP pada Navigator 2-Arah.');
+        alert('Pilih terlebih dahulu salah satu katalog standar pada Navigator 3-Arah.');
         return false;
     }
 
     if (!skipConfirm) {
-        var msg = 'Terapkan cetak biru standar "' + item.nama_laporan + '" (' + item.bab + ' — ' + item.ep_kode + ') ke laporan aktif?\n\n' +
-            'Aplikasi akan otomatis menyesuaikan:\n' +
+        var msg = 'Terapkan cetak biru lengkap "' + item.nama_laporan + '" (' + item.bab + ' — ' + item.ep_kode + ') ke laporan aktif?\n\n' +
+            'Otomatis menerapkan:\n' +
             '• Mode Laporan (' + (DOC_MODE_META[item.mode_laporan] ? DOC_MODE_META[item.mode_laporan].label : item.mode_laporan) + ')\n' +
-            '• Pemetaan EP, Checklist Bukti Kode D & Alur Pertanggungjawaban\n' +
-            '• Modul Aktif (Capaian/Biaya/RTL/Foto) & Bentuk Tabel Spesifik Standar';
+            '• Struktur 8 Bab Lengkap + Multi-Tabel Spesifik Standar\n' +
+            '• Indikator Capaian Bab III + Matriks LP/LS Bab IV dari 01-Mapping\n' +
+            '• Smart Tool Terkait (' + item.id_tool_utama + ') + Seluruh 5 Lampiran Aktif';
         if (!confirm(msg)) return false;
     }
 
-    // Pindah otomatis ke mode laporan yang paling sesuai dengan standar CSV
     if (DOC_MODE_META[item.mode_laporan] && currentDocMode !== item.mode_laporan) {
         currentDocMode = item.mode_laporan;
         syncDocModeButtonsUI();
@@ -294,62 +355,121 @@ function applySelectedGuidanceToReport(skipConfirm) {
 
     var lap = getActiveLap();
     var meta = DOC_MODE_META[currentDocMode] || DOC_MODE_META.kegiatan;
-    var mods = item.modul_aktif || [];
+    var mods = item.modul_otomatis || [];
 
     lap.docKind = meta.docKind;
     lap.shortKind = meta.shortKind;
     lap.catalogId = item.id_katalog;
     lap.judul = item.nama_laporan.toUpperCase();
-    lap.subjudul = item.label_klaster + ' • Pemenuhan ' + item.bab + ' Standar ' + item.standar;
-    lap.kodeEP = item.bab + ' — Standar ' + item.standar + ', Kriteria ' + item.kriteria + ' • ' + item.ep_kode;
+    lap.subjudul = item.label_klaster + ' • Pemenuhan ' + item.bab + ' Standar ' + item.standar + (item.jenis_relasi ? (' (' + item.jenis_relasi + ')') : '');
+    lap.kodeEP = item.bab + ' — Standar ' + item.standar + ', Kriteria ' + item.kriteria + ' • ' + item.ep_kode + (item.bab_ep_pendukung ? (' | Mendukung: ' + item.bab_ep_pendukung) : '');
     lap.kodeRDOWS = item.kode_rdows || 'D, W';
     lap.klaster = item.label_klaster;
-    lap.penyusun = item.label_klaster;
-    lap.alurTanggungJawab = 'Alur: ' + item.alur_pelaporan + ' | ' + item.pertanggungjawaban;
+    lap.penyusun = item.unit_tim || item.sub_unit_pelaksana || item.label_klaster;
+    lap.alurTanggungJawab = item.alur_pelaporan_dan_tanggungjawab || '';
     lap.caraIsiHitung = item.cara_isi_dan_hitung || '';
+    lap.babNewPage = true;
 
     lap.buktiD = (item.bukti_d_wajib || []).map(function (txt) {
         return { text: txt, checked: true };
     });
 
     lap.ringkasan = {
-        dasar: 'Disusun untuk memenuhi ' + lap.kodeEP + ' (' + item.kode_rdows + ') serta RPK/KAK Tahun ' + (lap.tahunAnggaran || getDefaultYear()) + '.',
-        pelaksanaan: 'Dilaksanakan pada ' + (lap.periodePelaksanaan || 'periode berjalan') + ' di ' + (lap.lokasi || 'wilayah kerja Puskesmas') + ' oleh ' + item.label_klaster + '.',
-        sasaran: '[Isi target sasaran vs realisasi kehadiran/cakupan sesuai data lapangan]',
-        hasil: '[Isi ringkasan capaian utama & output sesuai rumus: ' + (item.cara_isi_dan_hitung || '').slice(0, 140) + '...]',
-        kendala: '[Isi kendala lapangan dan analisis akar masalah]',
-        rtl: '[Isi rencana tindak lanjut perbaikan siklus PDCA/PDSA berikutnya]',
-        biaya: (mods.indexOf('biaya') >= 0) ? '[Gunakan tombol Sinkron Otomatis setelah mengisi Tabel Realisasi Biaya]' : 'Kegiatan terintegrasi operasional rutin / non-anggaran khusus.'
+        dasar: 'Disusun untuk memenuhi ' + item.bab + ' ' + item.ep_kode + ' (' + item.kode_rdows + ') dengan landasan ' + (item.regulasi_inti || 'KMK 165/2023 & PMK 19/2024 ILP') + '.',
+        pelaksanaan: 'Dilaksanakan oleh ' + (item.unit_tim || item.label_klaster) + ' pada ' + (lap.periodePelaksanaan || 'periode berjalan') + ' di ' + (lap.lokasi || 'wilayah kerja Puskesmas') + '.',
+        sasaran: 'Sasaran: ' + (item.siklus_hidup_sasaran || 'Sesuai KAK/RPK') + '. Evaluasi ketepatan 4+1 dimensi & LP/LS tercantum pada Bab IV.',
+        hasil: '[Lengkapi angka realisasi di Bab III & Smart Tool ' + item.id_tool_utama + ', lalu klik Sinkron Otomatis]',
+        kendala: '[Uraikan kendala internal & LP/LS berdasarkan fakta lapangan]',
+        rtl: item.template_rtl_fokus || '[Susun RTL & realisasi TL pada Bab VII]',
+        biaya: (mods.indexOf('biaya') >= 0) ? '[Lengkapi Pagu & Realisasi pada Bab VI lalu klik Sinkron Otomatis]' : 'Terintegrasi operasional rutin Puskesmas / non-anggaran khusus.'
     };
 
-    lap.sections = buildSkeletonSectionsFromCatalog(item);
+    lap.sections = build8BabSkeletonFromCatalog(item);
 
-    lap.capaianModule.enabled = (mods.indexOf('capaian') >= 0);
-    lap.capaianModule.judul = 'Tabel 2. Capaian Indikator Kinerja / Output — ' + item.nama_laporan;
-    if (!lap.capaianModule.rows || lap.capaianModule.rows.length === 0) {
-        lap.capaianModule.rows = [
-            { indikator: 'Kesesuaian Pelaksanaan terhadap Jadwal & Standar ' + item.kriteria, satuan: '%', target: 100, realisasi: 100, modeBanding: 'gte', keterangan: 'Terlaksana sesuai jadwal & SOP' },
-            { indikator: 'Capaian Indikator Utama ' + item.nama_laporan, satuan: '%', target: 85, realisasi: 85, modeBanding: 'gte', keterangan: 'Sesuaikan dengan hasil perhitungan rumus standar' }
-        ];
+    // Modul Bab III: Capaian dari template_indikator_capaian CSV Bab
+    var tplInds = parseTemplateIndicators(item.template_indikator_capaian);
+    lap.capaianModule.enabled = true;
+    lap.capaianModule.judul = 'Tabel 3. Capaian Indikator Keberhasilan — ' + item.nama_laporan;
+    lap.capaianModule.rows = tplInds.length > 0 ? tplInds : [
+        { indikator: 'Kesesuaian Pelaksanaan terhadap Jadwal & Standar ' + item.kriteria, satuan: '%', target: 100, realisasi: 100, modeBanding: 'gte', keterangan: 'Terlaksana sesuai SOP' }
+    ];
+
+    // Modul Bab IV.1: Evaluasi 4+1 Dimensi
+    lap.eval4DModule.enabled = true;
+    lap.eval4DModule.judul = 'Tabel 4.1 Evaluasi Ketepatan Metode, Sasaran, Waktu, Tempat & Pelaksana serta Usulan Perubahan';
+    lap.eval4DModule.rows = buildDefaultEval4DRows({
+        metodeKendala: item.panduan_evaluasi_4dimensi ? ('Catatan panduan: ' + item.panduan_evaluasi_4dimensi.slice(0, 140)) : ''
+    });
+
+    // Modul Bab IV.2: Evaluasi Keterlibatan LP & LS otomatis dari 01-mapping-ilp-akreditasi.csv
+    lap.evalLpLsModule.enabled = true;
+    lap.evalLpLsModule.judul = 'Tabel 4.2 Evaluasi Keterlibatan, Dukungan, Hambatan, Masukan & RTL Lintas Program dan Lintas Sektor';
+    var lplsRows = [];
+    (item.klaster_pendukung_lp || []).slice(0, 2).forEach(function (lpName) {
+        lplsRows.push({
+            unsur: 'Lintas Program: ' + lpName,
+            jenis: 'LP',
+            peranRencana: 'Dukungan teknis & integrasi pelayanan sesuai ' + item.kriteria,
+            dukunganNyata: '[Isi dukungan nyata yang diberikan LP]',
+            hambatan: '[Isi kendala koordinasi bila ada]',
+            masukan: '[Isi saran perbaikan dari LP]',
+            rtlTl: '[Isi tindak lanjut penguatan LP]'
+        });
+    });
+    (item.mitra_lintas_sektor_ls || []).slice(0, 2).forEach(function (lsName) {
+        lplsRows.push({
+            unsur: 'Lintas Sektor: ' + lsName,
+            jenis: 'LS',
+            peranRencana: 'Dukungan mobilisasi sasaran, kebijakan/anggaran lokal & pemantauan wilayah',
+            dukunganNyata: '[Isi dukungan nyata lintas sektor]',
+            hambatan: '[Isi hambatan keterlibatan LS]',
+            masukan: '[Isi masukan/umpan balik LS]',
+            rtlTl: '[Isi tindak lanjut koordinasi LS]'
+        });
+    });
+    lap.evalLpLsModule.rows = lplsRows.length ? lplsRows : [{ unsur: 'Lintas Program & Lintas Sektor Terkait', jenis: 'LP/LS', peranRencana: 'Koordinasi sesuai RPK', dukunganNyata: '', hambatan: '', masukan: '', rtlTl: '' }];
+
+    // Modul Bab V: Smart Tool terkait EP otomatis dimuat & diekspor ringkasannya
+    if (typeof selectSmartTool === 'function' && item.id_tool_utama && SMART_TOOLS_DEF[item.id_tool_utama]) {
+        selectSmartTool(item.id_tool_utama);
+        var expTool = buildSmartToolExport(item.id_tool_utama);
+        if (expTool) {
+            lap.smartToolModule = {
+                enabled: true,
+                orientation: 'landscape',
+                toolId: expTool.toolId,
+                title: expTool.title,
+                summary: expTool.summary,
+                cols: expTool.cols,
+                rows: expTool.rows
+            };
+        }
     }
 
+    // Modul Bab VI: Biaya
     lap.biayaModule.enabled = (mods.indexOf('biaya') >= 0);
     if (lap.biayaModule.enabled && (!lap.biayaModule.rows || lap.biayaModule.rows.length === 0)) {
-        lap.biayaModule.rows = [
-            { uraian: 'Komponen Belanja / Operasional Kegiatan', sumberDana: 'BOK', pagu: 0, realisasi: 0, keterangan: 'Sesuai SPJ & DPA' }
-        ];
+        lap.biayaModule.rows = [{ uraian: 'Operasional / Belanja Kegiatan sesuai DPA', sumberDana: 'BOK', pagu: 0, realisasi: 0, keterangan: 'Lengkapi sesuai SPJ' }];
     }
 
-    lap.rtlModule.enabled = (mods.indexOf('rtl') >= 0);
-    lap.rtlModule.judul = 'Tabel Analisis Masalah, RTL & Tindak Lanjut (' + item.ep_kode + ')';
-    if (!lap.rtlModule.rows || lap.rtlModule.rows.length === 0) {
-        lap.rtlModule.rows = [
-            { masalah: '[Uraikan temuan / gap capaian]', akarMasalah: '[Analisis penyebab / 5 Whys]', rtl: '[Langkah perbaikan terukur]', pj: item.label_klaster, targetWaktu: 'Bulan berikutnya', statusTL: 'Direncanakan' }
-        ];
-    }
+    // Modul Bab VII: Closed-Loop RTL/TL
+    lap.rtlModule.enabled = true;
+    lap.rtlModule.judul = 'Tabel 7. Matriks Closed-Loop: Analisis Kendala, Akar Masalah (5 Whys), RTL & Realisasi TL';
+    lap.rtlModule.rows = [{
+        masalah: '[Uraikan temuan / gap dari Bab III, IV atau V]',
+        akarMasalah: '[Analisis 5 Whys akar penyebab masalah]',
+        rtl: item.template_rtl_fokus || '[Rumuskan tindakan perbaikan terukur]',
+        realisasiTL: '[Catat langkah tindak lanjut yang telah/sedang dieksekusi]',
+        pj: item.unit_tim || item.label_klaster,
+        targetWaktu: 'Bulan berikutnya',
+        evaluasiTL: 'Dalam pemantauan Lokmin'
+    }];
 
-    lap.fotoModule.enabled = (mods.indexOf('foto') >= 0);
+    // Pastikan seluruh 5 lampiran bawaan aktif sesuai permintaan default
+    lap.fotoModule.enabled = true;
     lap.fotoModule.judul = 'DOKUMENTASI FOTO — ' + item.nama_laporan.toUpperCase();
+    lap.lampiranOptions = { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true };
+    ensureAllEnabledDefaultLampirans(lap);
 
     scheduleAutoSave();
     loadLapFormFromState();
@@ -360,12 +480,10 @@ function applySelectedGuidanceToReport(skipConfirm) {
 function openAiModalWithSelectedCatalog() {
     var item = getSelectedCatalogItem();
     var lap = getActiveLap();
-
     if (item && lap.catalogId !== item.id_katalog) {
         var applied = applySelectedGuidanceToReport(false);
         if (!applied) return;
     }
-
     if (typeof openAiModal === 'function') {
         openAiModal(item || findCatalogById(getActiveLap().catalogId));
     }
@@ -384,27 +502,26 @@ function loadLapFormFromState() {
     var headerIcon = currentDocMode === 'program' ? 'fa-chart-line'
         : (currentDocMode === 'khusus' ? 'fa-triangle-exclamation' : 'fa-clipboard-check');
     document.getElementById('panelLapHeader').innerHTML =
-        '<i class="fa-solid ' + headerIcon + '"></i> Konten ' + escapeHtml(meta.docKind);
+        '<div class="header-title-left"><i class="fa-solid ' + headerIcon + '"></i><span>Konten ' + escapeHtml(meta.docKind) + ' (8 Bab)</span></div>';
 
     document.getElementById('lblLapJudul').textContent = 'Judul ' + meta.docKind;
-    document.getElementById('lblLapNomor').textContent =
-        'Pengaturan Nomor Laporan (Default: 400.7/{no}/430.9.3.15/' + getDefaultYear() + ')';
+    document.getElementById('lblLapNomor').textContent = 'Pengaturan Nomor Laporan (Default: 400.7/{no}/430.9.3.15/' + getDefaultYear() + ')';
 
-    // Banner standar EP aktif
+    // Banner EP aktif
     var banner = document.getElementById('activeCatalogBanner');
     if (banner) {
         if (lap.kodeEP) {
             banner.style.display = 'block';
             banner.innerHTML =
-                '<div><strong><i class="fa-solid fa-shield-halved"></i> Standar Akreditasi Aktif:</strong> ' + escapeHtml(lap.kodeEP) +
+                '<div><strong><i class="fa-solid fa-shield-halved"></i> Standar Aktif:</strong> ' + escapeHtml(lap.kodeEP) +
                 (lap.kodeRDOWS ? (' <span class="bp-badge bp-badge-rdows" style="margin-left:4px;">RDOWS: ' + escapeHtml(lap.kodeRDOWS) + '</span>') : '') + '</div>' +
-                (lap.caraIsiHitung ? ('<div style="margin-top:4px; font-size:0.69rem;"><strong><i class="fa-solid fa-calculator"></i> Panduan Hitung:</strong> ' + escapeHtml(lap.caraIsiHitung) + '</div>') : '');
+                (lap.caraIsiHitung ? ('<div style="margin-top:4px; font-size:0.69rem;"><strong><i class="fa-solid fa-calculator"></i> Rumus/Panduan:</strong> ' + escapeHtml(lap.caraIsiHitung) + '</div>') : '');
         } else {
             banner.style.display = 'none';
         }
     }
 
-    // Preset cepat sesuai 3 mode
+    // Preset cepat
     var presetHtml = '';
     if (currentDocMode === 'kegiatan') {
         presetHtml =
@@ -413,15 +530,15 @@ function loadLapFormFromState() {
     } else if (currentDocMode === 'program') {
         presetHtml =
             '<button type="button" class="btn btn-sm btn-outline" style="width:auto;" onclick="applyLapPreset(\'prog-ckg\')"><i class="fa-solid fa-heart-pulse"></i> Preset CKG Pengganti PIS-PK (2.5)</button>' +
-            '<button type="button" class="btn btn-sm btn-outline" style="width:auto;" onclick="applyLapPreset(\'prog-mutu\')"><i class="fa-solid fa-award"></i> Preset Mutu: INM &amp; PDSA (5.1)</button>';
+            '<button type="button" class="btn btn-sm btn-outline" style="width:auto;" onclick="applyLapPreset(\'prog-mutu\')"><i class="fa-solid fa-award"></i> Preset Mutu: INM/IMPP/IMPEL &amp; PDSA (5.1)</button>';
     } else {
         presetHtml =
-            '<button type="button" class="btn btn-sm btn-outline" style="width:auto;" onclick="applyLapPreset(\'khusus-simulasi\')"><i class="fa-solid fa-fire-extinguisher"></i> Preset MFK: Simulasi Kebakaran/HVA (1.4.4-5)</button>' +
-            '<button type="button" class="btn btn-sm btn-outline" style="width:auto;" onclick="applyLapPreset(\'khusus-tpcb\')"><i class="fa-solid fa-building-shield"></i> Preset TPCB: Tindak Lanjut Dinkes (1.7.1)</button>';
+            '<button type="button" class="btn btn-sm btn-outline" style="width:auto;" onclick="applyLapPreset(\'khusus-simulasi\')"><i class="fa-solid fa-fire-extinguisher"></i> Preset MFK: HVA, APAR &amp; Debriefing (1.4.4-5)</button>' +
+            '<button type="button" class="btn btn-sm btn-outline" style="width:auto;" onclick="applyLapPreset(\'khusus-tpcb\')"><i class="fa-solid fa-building-shield"></i> Preset TPCB: Umpan Balik Dinkes (1.7.1)</button>';
     }
     document.getElementById('lapPresetBar').innerHTML = presetHtml;
 
-    // Identitas dokumen
+    // Identitas
     document.getElementById('lapJudul').value = lap.judul || '';
     document.getElementById('lapSubjudul').value = lap.subjudul || '';
     document.getElementById('lapKodeDepan').value = lap.kodeDepan || '';
@@ -443,7 +560,7 @@ function loadLapFormFromState() {
     document.getElementById('lapNipPenyusun').value = lap.nipPenyusun || '';
     document.getElementById('lapAlurTanggungJawab').value = lap.alurTanggungJawab || '';
 
-    // Tata letak & flags
+    // Flags
     document.getElementById('lapHeadingStyle').value = lap.headingStyle || 'bab';
     document.getElementById('lapShowCover').checked = !!lap.showCover;
     document.getElementById('lapShowKop').checked = !!lap.showKop;
@@ -455,7 +572,7 @@ function loadLapFormFromState() {
     document.getElementById('lapBabNewPage').checked = !!lap.babNewPage;
     document.getElementById('lapShowFooter').checked = !!lap.showFooter;
 
-    // Ringkasan Eksekutif PDCA/PDSA
+    // Ringkasan Eksekutif
     var rk = lap.ringkasan || {};
     document.getElementById('lapSumDasar').value = rk.dasar || '';
     document.getElementById('lapSumPelaksanaan').value = rk.pelaksanaan || '';
@@ -465,10 +582,17 @@ function loadLapFormFromState() {
     document.getElementById('lapSumRtl').value = rk.rtl || '';
     document.getElementById('lapSumBiaya').value = rk.biaya || '';
 
-    // 4 Modul terstruktur
+    // Modul-modul
     document.getElementById('lapUseCapaianModule').checked = !!(lap.capaianModule && lap.capaianModule.enabled);
     document.getElementById('lapCapaianOrient').value = normalizeOrientation(lap.capaianModule && lap.capaianModule.orientation, false);
     document.getElementById('lapCapaianJudul').value = (lap.capaianModule && lap.capaianModule.judul) || '';
+
+    document.getElementById('lapUseEval4DModule').checked = !!(lap.eval4DModule && lap.eval4DModule.enabled);
+    document.getElementById('lapEval4DOrient').value = normalizeOrientation(lap.eval4DModule && lap.eval4DModule.orientation, false);
+    document.getElementById('lapEval4DJudul').value = (lap.eval4DModule && lap.eval4DModule.judul) || '';
+
+    document.getElementById('lapUseEvalLpLsModule').checked = !!(lap.evalLpLsModule && lap.evalLpLsModule.enabled);
+    document.getElementById('lapEvalLpLsJudul').value = (lap.evalLpLsModule && lap.evalLpLsModule.judul) || '';
 
     document.getElementById('lapUseBiayaModule').checked = !!(lap.biayaModule && lap.biayaModule.enabled);
     document.getElementById('lapBiayaOrient').value = normalizeOrientation(lap.biayaModule && lap.biayaModule.orientation, false);
@@ -479,15 +603,24 @@ function loadLapFormFromState() {
     document.getElementById('lapRtlOrient').value = normalizeOrientation(lap.rtlModule && lap.rtlModule.orientation, false);
     document.getElementById('lapRtlJudul').value = (lap.rtlModule && lap.rtlModule.judul) || '';
 
+    // 5 Opsi Lampiran Bawaan
     document.getElementById('lapUseFotoModule').checked = !!(lap.fotoModule && lap.fotoModule.enabled);
     document.getElementById('lapFotoOrient').value = normalizeOrientation(lap.fotoModule && lap.fotoModule.orientation, false);
     document.getElementById('lapFotoCols').value = (lap.fotoModule && lap.fotoModule.cols === '1') ? '1' : '2';
     document.getElementById('lapFotoJudul').value = (lap.fotoModule && lap.fotoModule.judul) || '';
 
+    var lOpts = lap.lampiranOptions || { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true };
+    document.getElementById('lapOptLampNotulensi').checked = !!lOpts.notulensi;
+    document.getElementById('lapOptLampHadir').checked = !!lOpts.daftar_hadir;
+    document.getElementById('lapOptLampUmpanBalik').checked = !!lOpts.umpan_balik;
+    document.getElementById('lapOptLampSmartTool').checked = !!lOpts.smart_tool;
+
     toggleLapExtraSections();
     renderBuktiDBuilder();
     renderLapSectionsBuilder();
     renderCapaianRowsBuilder();
+    renderEval4DRowsBuilder();
+    renderEvalLpLsRowsBuilder();
     renderBiayaRowsBuilder();
     renderRtlRowsBuilder();
     renderFotoItemsBuilder();
@@ -501,6 +634,8 @@ function toggleLapExtraSections() {
     document.getElementById('lapChecklistEpWrap').style.display = lap.showChecklistEP ? 'block' : 'none';
     document.getElementById('lapRingkasanWrap').style.display = lap.showRingkasan ? 'block' : 'none';
     document.getElementById('lapCapaianModuleWrap').style.display = (lap.capaianModule && lap.capaianModule.enabled) ? 'block' : 'none';
+    document.getElementById('lapEval4DModuleWrap').style.display = (lap.eval4DModule && lap.eval4DModule.enabled) ? 'block' : 'none';
+    document.getElementById('lapEvalLpLsModuleWrap').style.display = (lap.evalLpLsModule && lap.evalLpLsModule.enabled) ? 'block' : 'none';
     document.getElementById('lapBiayaModuleWrap').style.display = (lap.biayaModule && lap.biayaModule.enabled) ? 'block' : 'none';
     document.getElementById('lapRtlModuleWrap').style.display = (lap.rtlModule && lap.rtlModule.enabled) ? 'block' : 'none';
     document.getElementById('lapFotoModuleWrap').style.display = (lap.fotoModule && lap.fotoModule.enabled) ? 'block' : 'none';
@@ -555,7 +690,7 @@ function resetNomorLapAuto() {
 }
 
 function applyLapPreset(presetName) {
-    if (!confirm('Muat preset laporan lengkap ini? Seluruh isian pada mode aktif akan diganti sesuai preset.')) return;
+    if (!confirm('Muat preset laporan 8 Bab lengkap ini? Seluruh isian pada mode aktif akan diganti sesuai preset.')) return;
     var data = null;
     if (presetName === 'keg-kelas-bumil') data = buildPresetLapKegKelasBumil();
     else if (presetName === 'keg-lokmin-ls') data = buildPresetLapKegLokminLS();
@@ -566,17 +701,17 @@ function applyLapPreset(presetName) {
     if (!data) return;
 
     var lap = getActiveLap();
-    Object.keys(data).forEach(function (k) {
-        lap[k] = data[k];
-    });
+    Object.keys(data).forEach(function (k) { lap[k] = data[k]; });
+    lap.babNewPage = true;
 
     scheduleAutoSave();
     loadLapFormFromState();
+    if (typeof syncSmartToolsForActiveCatalog === 'function') syncSmartToolsForActiveCatalog();
     updatePreview('kop-cover');
 }
 
 // ==========================================================================
-// BAGIAN 3: BUILDER CHECKLIST BUKTI DOKUMEN AKREDITASI (KODE D)
+// BAGIAN 3: BUILDER CHECKLIST BUKTI KODE D
 // ==========================================================================
 
 function addBuktiDItem() {
@@ -618,7 +753,7 @@ function renderBuktiDBuilder() {
     if (!el) return;
     var items = getActiveLap().buktiD || [];
     if (items.length === 0) {
-        el.innerHTML = '<div class="help-text" style="font-style:italic;">Belum ada daftar bukti Kode D. Pilih standar di Navigator 2-Arah atau klik "+ Bukti".</div>';
+        el.innerHTML = '<div class="help-text" style="font-style:italic;">Belum ada daftar bukti Kode D. Pilih standar di Navigator 3-Arah atau klik "+ Bukti".</div>';
         return;
     }
 
@@ -626,16 +761,16 @@ function renderBuktiDBuilder() {
     for (var i = 0; i < items.length; i++) {
         var it = items[i];
         html += '<div class="bukti-d-row" data-focus-target="pemetaan-ep">' +
-            '<input type="checkbox" data-focus-target="pemetaan-ep"' + (it.checked ? ' checked' : '') + ' onchange="toggleBuktiDItem(' + i + ',this.checked)" title="Tandai bukti tersedia/terlampir">' +
-            '<input type="text" data-focus-target="pemetaan-ep" value="' + escapeHtml(it.text || '') + '" placeholder="Nama dokumen bukti (mis. UDNF / Rekap ASIK / Daftar Tilik)..." oninput="updateBuktiDText(' + i + ',this.value)">' +
-            '<button type="button" class="btn btn-xs btn-danger" onclick="removeBuktiDItem(' + i + ')" title="Hapus"><i class="fa-solid fa-xmark"></i></button>' +
+            '<input type="checkbox" data-focus-target="pemetaan-ep"' + (it.checked ? ' checked' : '') + ' onchange="toggleBuktiDItem(' + i + ',this.checked)">' +
+            '<input type="text" data-focus-target="pemetaan-ep" value="' + escapeHtml(it.text || '') + '" placeholder="Nama bukti dokumen (UDNF/ASIK/Daftar Tilik)..." oninput="updateBuktiDText(' + i + ',this.value)">' +
+            '<button type="button" class="btn btn-xs btn-danger" onclick="removeBuktiDItem(' + i + ')"><i class="fa-solid fa-xmark"></i></button>' +
         '</div>';
     }
     el.innerHTML = html;
 }
 
 // ==========================================================================
-// BAGIAN 4: BUILDER UNIVERSAL TABEL DINAMIS (BAB, SUB-BAB, & LAMPIRAN)
+// BAGIAN 4: UNIVERSAL BUILDER TABEL DINAMIS (BAB, SUB-BAB & LAMPIRAN)
 // ==========================================================================
 
 function resolveTableArray(scope, a, b) {
@@ -684,8 +819,7 @@ function addDynamicTable(scope, a, b) {
     var arr = resolveTableArray(scope, a, b);
     if (!arr) return;
     var defaultCols = ['No', 'Uraian', 'Target', 'Realisasi', 'Keterangan'];
-    var emptyRow = defaultCols.map(function (_, idx) { return idx === 0 ? '1' : ''; });
-    arr.push({ judul: '', cols: defaultCols, rows: [emptyRow] });
+    arr.push({ judul: '', cols: defaultCols, rows: [defaultCols.map(function (_, idx) { return idx === 0 ? '1' : ''; })] });
     scheduleAutoSave();
     rerenderScopeBuilder(scope);
     updatePreview(getDynamicTableFocusTarget(scope, a, b, arr.length - 1));
@@ -723,10 +857,7 @@ function removeDynamicTableCol(scope, a, b, tIdx, cIdx) {
     var arr = resolveTableArray(scope, a, b);
     if (!arr || !arr[tIdx]) return;
     var tbl = arr[tIdx];
-    if (tbl.cols.length <= 1) {
-        alert('Minimal harus ada 1 kolom dalam tabel.');
-        return;
-    }
+    if (tbl.cols.length <= 1) { alert('Minimal harus ada 1 kolom dalam tabel.'); return; }
     tbl.cols.splice(cIdx, 1);
     for (var r = 0; r < tbl.rows.length; r++) tbl.rows[r].splice(cIdx, 1);
     scheduleAutoSave();
@@ -746,8 +877,7 @@ function addDynamicTableRow(scope, a, b, tIdx) {
     var arr = resolveTableArray(scope, a, b);
     if (!arr || !arr[tIdx]) return;
     var tbl = arr[tIdx];
-    var newRow = tbl.cols.map(function (_, idx) { return idx === 0 ? String(tbl.rows.length + 1) : ''; });
-    tbl.rows.push(newRow);
+    tbl.rows.push(tbl.cols.map(function (_, idx) { return idx === 0 ? String(tbl.rows.length + 1) : ''; }));
     scheduleAutoSave();
     rerenderScopeBuilder(scope);
     updatePreview(getDynamicTableFocusTarget(scope, a, b, tIdx));
@@ -781,11 +911,11 @@ function renderDynamicTablesHtml(scope, a, b, tables) {
 
         html += '<div class="tbl-builder-card" data-focus-target="' + escapeHtml(tblTarget) + '">';
         html += '<div class="builder-item-header" style="margin-bottom:5px;">';
-        html += '<span style="color:#0369a1;"><i class="fa-solid fa-table"></i> Tabel #' + (t + 1) + ' (' + cols.length + ' Kolom &times; ' + rows.length + ' Baris)</span>';
+        html += '<span style="color:#0369a1;"><i class="fa-solid fa-table"></i> Tabel #' + (t + 1) + ' (' + cols.length + ' Kol &times; ' + rows.length + ' Brs)</span>';
         html += '<div class="builder-actions">';
-        html += '<button type="button" class="btn btn-xs btn-primary" style="width:auto;" onclick="addDynamicTableCol(\'' + scope + '\',' + a + ',' + b + ',' + t + ')"><i class="fa-solid fa-plus"></i> Kolom</button>';
-        html += '<button type="button" class="btn btn-xs btn-primary" style="width:auto;" onclick="addDynamicTableRow(\'' + scope + '\',' + a + ',' + b + ',' + t + ')"><i class="fa-solid fa-plus"></i> Baris</button>';
-        html += '<button type="button" class="btn btn-xs btn-danger" onclick="removeDynamicTable(\'' + scope + '\',' + a + ',' + b + ',' + t + ')" title="Hapus Tabel"><i class="fa-solid fa-trash"></i></button>';
+        html += '<button type="button" class="btn btn-xs btn-primary" style="width:auto;" onclick="addDynamicTableCol(\'' + scope + '\',' + a + ',' + b + ',' + t + ')"><i class="fa-solid fa-plus"></i> Kol</button>';
+        html += '<button type="button" class="btn btn-xs btn-primary" style="width:auto;" onclick="addDynamicTableRow(\'' + scope + '\',' + a + ',' + b + ',' + t + ')"><i class="fa-solid fa-plus"></i> Brs</button>';
+        html += '<button type="button" class="btn btn-xs btn-danger" onclick="removeDynamicTable(\'' + scope + '\',' + a + ',' + b + ',' + t + ')"><i class="fa-solid fa-trash"></i></button>';
         html += '</div></div>';
 
         html += '<input type="text" data-focus-target="' + escapeHtml(tblTarget) + '" value="' + escapeHtml(tbl.judul || '') + '" placeholder="Judul Tabel..." oninput="updateDynamicTableTitle(\'' + scope + '\',' + a + ',' + b + ',' + t + ',this.value)">';
@@ -793,8 +923,8 @@ function renderDynamicTablesHtml(scope, a, b, tables) {
         html += '<div class="tbl-builder-scroll"><table class="tbl-editor-grid"><thead><tr>';
         for (var c = 0; c < cols.length; c++) {
             html += '<th><div class="tbl-col-head-wrap">' +
-                '<input type="text" data-focus-target="' + escapeHtml(tblTarget) + '" value="' + escapeHtml(cols[c]) + '" placeholder="Kolom" oninput="updateDynamicTableColName(\'' + scope + '\',' + a + ',' + b + ',' + t + ',' + c + ',this.value)">' +
-                '<button type="button" class="btn btn-xs btn-danger" title="Hapus Kolom" onclick="removeDynamicTableCol(\'' + scope + '\',' + a + ',' + b + ',' + t + ',' + c + ')"><i class="fa-solid fa-xmark"></i></button>' +
+                '<input type="text" data-focus-target="' + escapeHtml(tblTarget) + '" value="' + escapeHtml(cols[c]) + '" oninput="updateDynamicTableColName(\'' + scope + '\',' + a + ',' + b + ',' + t + ',' + c + ',this.value)">' +
+                '<button type="button" class="btn btn-xs btn-danger" onclick="removeDynamicTableCol(\'' + scope + '\',' + a + ',' + b + ',' + t + ',' + c + ')"><i class="fa-solid fa-xmark"></i></button>' +
                 '</div></th>';
         }
         html += '<th style="width:28px; text-align:center;">Aksi</th></tr></thead><tbody>';
@@ -803,9 +933,9 @@ function renderDynamicTablesHtml(scope, a, b, tables) {
             html += '<tr>';
             for (var c2 = 0; c2 < cols.length; c2++) {
                 var cellVal = (rows[r] && rows[r][c2] !== undefined) ? rows[r][c2] : '';
-                html += '<td><textarea rows="2" data-focus-target="' + escapeHtml(tblTarget) + '" style="padding:3px 5px; font-size:0.73rem; border:1px solid #cbd5e1; border-radius:4px; min-width:85px; resize:vertical;" oninput="updateDynamicTableCell(\'' + scope + '\',' + a + ',' + b + ',' + t + ',' + r + ',' + c2 + ',this.value)">' + escapeHtml(cellVal) + '</textarea></td>';
+                html += '<td><textarea rows="2" data-focus-target="' + escapeHtml(tblTarget) + '" style="padding:3px 5px; font-size:0.72rem; border:1px solid #cbd5e1; border-radius:4px; min-width:82px; resize:vertical;" oninput="updateDynamicTableCell(\'' + scope + '\',' + a + ',' + b + ',' + t + ',' + r + ',' + c2 + ',this.value)">' + escapeHtml(cellVal) + '</textarea></td>';
             }
-            html += '<td style="text-align:center;"><button type="button" class="btn btn-xs btn-danger" title="Hapus Baris" onclick="removeDynamicTableRow(\'' + scope + '\',' + a + ',' + b + ',' + t + ',' + r + ')"><i class="fa-solid fa-trash"></i></button></td>';
+            html += '<td style="text-align:center;"><button type="button" class="btn btn-xs btn-danger" onclick="removeDynamicTableRow(\'' + scope + '\',' + a + ',' + b + ',' + t + ',' + r + ')"><i class="fa-solid fa-trash"></i></button></td>';
             html += '</tr>';
         }
         html += '</tbody></table></div></div>';
@@ -814,7 +944,7 @@ function renderDynamicTablesHtml(scope, a, b, tables) {
 }
 
 // ==========================================================================
-// BAGIAN 5: BUILDER BAB & SUB-BAB (SINKRON ORIENTASI + SLOT MODUL OTOMATIS)
+// BAGIAN 5: BUILDER 8 BAB & SUB-BAB (SINKRON ORIENTASI + 5 ROLE MODUL)
 // ==========================================================================
 
 function formatSectionPrefix(idx, style) {
@@ -833,6 +963,10 @@ function syncSlotSectionOrientationsFromModules(lap) {
     for (var i = 0; i < secs.length; i++) {
         if (secs[i].role === 'capaian' && lap.capaianModule && lap.capaianModule.enabled) {
             secs[i].orientation = normalizeOrientation(lap.capaianModule.orientation, false);
+        } else if (secs[i].role === 'eval4d' && lap.eval4DModule && lap.eval4DModule.enabled) {
+            secs[i].orientation = normalizeOrientation(lap.eval4DModule.orientation, false);
+        } else if (secs[i].role === 'smarttool' && lap.smartToolModule && lap.smartToolModule.enabled) {
+            secs[i].orientation = normalizeOrientation(lap.smartToolModule.orientation, false);
         } else if (secs[i].role === 'biaya' && lap.biayaModule && lap.biayaModule.enabled) {
             secs[i].orientation = normalizeOrientation(lap.biayaModule.orientation, false);
         } else if (secs[i].role === 'rtl' && lap.rtlModule && lap.rtlModule.enabled) {
@@ -852,6 +986,13 @@ function setLapSectionOrientation(secIdx, val) {
         lap.capaianModule.orientation = orient;
         var elC = document.getElementById('lapCapaianOrient');
         if (elC) elC.value = orient;
+    } else if (sec.role === 'eval4d' && lap.eval4DModule) {
+        lap.eval4DModule.orientation = orient;
+        if (lap.evalLpLsModule) lap.evalLpLsModule.orientation = orient;
+        var elE = document.getElementById('lapEval4DOrient');
+        if (elE) elE.value = orient;
+    } else if (sec.role === 'smarttool' && lap.smartToolModule) {
+        lap.smartToolModule.orientation = orient;
     } else if (sec.role === 'biaya' && lap.biayaModule) {
         lap.biayaModule.orientation = orient;
         var elB = document.getElementById('lapBiayaOrient');
@@ -870,7 +1011,8 @@ function setLapSectionOrientation(secIdx, val) {
 function setLapSectionRole(secIdx, val) {
     var lap = getActiveLap();
     if (!lap.sections[secIdx]) return;
-    if (val === 'capaian' || val === 'biaya' || val === 'rtl') {
+    var uniqueRoles = ['capaian', 'eval4d', 'smarttool', 'biaya', 'rtl'];
+    if (uniqueRoles.indexOf(val) >= 0) {
         for (var i = 0; i < lap.sections.length; i++) {
             if (i !== secIdx && lap.sections[i].role === val) lap.sections[i].role = 'normal';
         }
@@ -970,7 +1112,9 @@ function renderLapSectionsBuilder() {
 
         var badgeHtml = '';
         if (role === 'capaian') badgeHtml = ' <span class="section-auto-badge"><i class="fa-solid fa-bullseye"></i> Slot Capaian</span>';
-        else if (role === 'biaya') badgeHtml = ' <span class="section-auto-badge"><i class="fa-solid fa-coins"></i> Slot Realisasi Biaya</span>';
+        else if (role === 'eval4d') badgeHtml = ' <span class="section-auto-badge"><i class="fa-solid fa-sliders"></i> Slot 4+1D &amp; LP/LS</span>';
+        else if (role === 'smarttool') badgeHtml = ' <span class="section-auto-badge"><i class="fa-solid fa-calculator"></i> Slot Smart Tool</span>';
+        else if (role === 'biaya') badgeHtml = ' <span class="section-auto-badge"><i class="fa-solid fa-coins"></i> Slot Biaya</span>';
         else if (role === 'rtl') badgeHtml = ' <span class="section-auto-badge"><i class="fa-solid fa-arrows-spin"></i> Slot RTL/TL</span>';
 
         html += '<div class="builder-item" data-focus-target="' + secTarget + '">';
@@ -992,9 +1136,11 @@ function renderLapSectionsBuilder() {
             '<div class="form-group" style="margin-bottom:0;"><label>Sisipan Modul Otomatis</label>' +
             '<select data-focus-target="' + secTarget + '" onchange="setLapSectionRole(' + i + ',this.value)">' +
                 '<option value="normal"' + (role === 'normal' ? ' selected' : '') + '>Bab Normal</option>' +
-                '<option value="capaian"' + (role === 'capaian' ? ' selected' : '') + '>Sisipkan Tabel Capaian</option>' +
-                '<option value="biaya"' + (role === 'biaya' ? ' selected' : '') + '>Sisipkan Realisasi Biaya</option>' +
-                '<option value="rtl"' + (role === 'rtl' ? ' selected' : '') + '>Sisipkan Matriks RTL/TL</option>' +
+                '<option value="capaian"' + (role === 'capaian' ? ' selected' : '') + '>Bab III: Tabel Capaian</option>' +
+                '<option value="eval4d"' + (role === 'eval4d' ? ' selected' : '') + '>Bab IV: 4+1 Dimensi &amp; LP/LS</option>' +
+                '<option value="smarttool"' + (role === 'smarttool' ? ' selected' : '') + '>Bab V: Hasil Smart Tool</option>' +
+                '<option value="biaya"' + (role === 'biaya' ? ' selected' : '') + '>Bab VI: Realisasi Biaya</option>' +
+                '<option value="rtl"' + (role === 'rtl' ? ' selected' : '') + '>Bab VII: Matriks RTL/TL</option>' +
             '</select></div>' +
         '</div>';
 
@@ -1047,7 +1193,7 @@ function renderLapSectionsBuilder() {
 }
 
 // ==========================================================================
-// BAGIAN 6: PENGENDALI UMUM 4 MODUL TERSTRUKTUR
+// BAGIAN 6: PENGENDALI UMUM MODUL TERSTRUKTUR
 // ==========================================================================
 
 function toggleModuleFlag(modKey, checked, focusTarget) {
@@ -1070,10 +1216,11 @@ function updateModuleField(modKey, field, val, focusTarget) {
 function setModuleOrientation(modShort, val) {
     var lap = getActiveLap();
     var orient = normalizeOrientation(val, false);
-    var map = { capaian: 'capaianModule', biaya: 'biayaModule', rtl: 'rtlModule', foto: 'fotoModule' };
+    var map = { capaian: 'capaianModule', eval4d: 'eval4DModule', smarttool: 'smartToolModule', biaya: 'biayaModule', rtl: 'rtlModule', foto: 'fotoModule' };
     var modKey = map[modShort];
     if (!modKey || !lap[modKey]) return;
     lap[modKey].orientation = orient;
+    if (modShort === 'eval4d' && lap.evalLpLsModule) lap.evalLpLsModule.orientation = orient;
 
     if (modShort !== 'foto') {
         for (var i = 0; i < lap.sections.length; i++) {
@@ -1086,14 +1233,14 @@ function setModuleOrientation(modShort, val) {
 }
 
 // ==========================================================================
-// BAGIAN 7: MODUL 1 — CAPAIAN INDIKATOR (TARGET VS REALISASI OTOMATIS)
+// BAGIAN 7: MODUL BAB III — CAPAIAN INDIKATOR (TARGET VS REALISASI)
 // ==========================================================================
 
 function isLowerBetterRow(row) {
     if (row.modeBanding === 'lte') return true;
     if (row.modeBanding === 'gte') return false;
     var txt = String(row.indikator || '').toLowerCase();
-    return txt.indexOf('<=') >= 0 || txt.indexOf('< ') >= 0 || txt.indexOf('drop out') >= 0 || txt.indexOf('waktu') >= 0 && txt.indexOf('menit') >= 0;
+    return txt.indexOf('<=') >= 0 || txt.indexOf('< ') >= 0 || txt.indexOf('drop out') >= 0 || (txt.indexOf('waktu') >= 0 && txt.indexOf('menit') >= 0);
 }
 
 function evaluateCapaianRow(row) {
@@ -1103,8 +1250,7 @@ function evaluateCapaianRow(row) {
     if (isNaN(real)) real = 0;
 
     var lowerBetter = isLowerBetterRow(row);
-    var pct = 0;
-    var achieved = false;
+    var pct = 0, achieved = false;
 
     if (lowerBetter) {
         achieved = (tgt > 0) ? (real <= tgt) : (real === 0);
@@ -1118,29 +1264,18 @@ function evaluateCapaianRow(row) {
     var barClass = achieved ? 'is-ok' : (pct >= 80 ? 'is-warn' : 'is-low');
     var pillClass = achieved ? 'is-tercapai' : (pct >= 80 ? 'is-proses' : 'is-belum');
 
-    return {
-        pct: pct,
-        pctText: formatPercentID(pct),
-        achieved: achieved,
-        lowerBetter: lowerBetter,
-        statusLabel: statusLabel,
-        barClass: barClass,
-        pillClass: pillClass
-    };
+    return { pct: pct, pctText: formatPercentID(pct), achieved: achieved, lowerBetter: lowerBetter, statusLabel: statusLabel, barClass: barClass, pillClass: pillClass };
 }
 
 function computeCapaianSummary(lap) {
     var rows = (lap.capaianModule && lap.capaianModule.rows) ? lap.capaianModule.rows : [];
-    var total = rows.length;
-    var okCount = 0;
-    var pctSum = 0;
+    var total = rows.length, okCount = 0, pctSum = 0;
     for (var i = 0; i < total; i++) {
         var ev = evaluateCapaianRow(rows[i]);
         if (ev.achieved) okCount++;
         pctSum += Math.min(100, ev.pct);
     }
-    var avgPct = total > 0 ? (pctSum / total) : 0;
-    return { total: total, okCount: okCount, avgPct: avgPct };
+    return { total: total, okCount: okCount, avgPct: total > 0 ? (pctSum / total) : 0 };
 }
 
 function updateCapaianSummaryDisplay() {
@@ -1200,7 +1335,7 @@ function renderCapaianRowsBuilder() {
     if (!el) return;
     var rows = (getActiveLap().capaianModule && getActiveLap().capaianModule.rows) ? getActiveLap().capaianModule.rows : [];
     if (rows.length === 0) {
-        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada indikator capaian. Klik "+ Tambah Baris Indikator / Output".</div>';
+        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada indikator capaian.</div>';
         return;
     }
 
@@ -1219,22 +1354,22 @@ function renderCapaianRowsBuilder() {
         html += '</div></div>';
 
         html += '<div class="form-group" style="margin-bottom:5px;"><label>Indikator / Output yang Diukur</label>' +
-            '<input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.indikator || '') + '" placeholder="Mis. Cakupan Skrining CKG / Kehadiran Peserta" oninput="updateCapaianRowField(' + i + ',\'indikator\',this.value)"></div>';
+            '<input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.indikator || '') + '" oninput="updateCapaianRowField(' + i + ',\'indikator\',this.value)"></div>';
 
         html += '<div class="capaian-calc-grid">' +
             '<div><label style="font-size:0.68rem;font-weight:600;">Target</label><input type="number" step="any" data-focus-target="' + rowTarget + '" value="' + (r.target !== undefined ? r.target : 0) + '" oninput="updateCapaianRowField(' + i + ',\'target\',this.value)"></div>' +
             '<div><label style="font-size:0.68rem;font-weight:600;">Realisasi</label><input type="number" step="any" data-focus-target="' + rowTarget + '" value="' + (r.realisasi !== undefined ? r.realisasi : 0) + '" oninput="updateCapaianRowField(' + i + ',\'realisasi\',this.value)"></div>' +
-            '<div><label style="font-size:0.68rem;font-weight:600;">Satuan</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.satuan || '%') + '" placeholder="%/Org/Desa" oninput="updateCapaianRowField(' + i + ',\'satuan\',this.value)"></div>' +
+            '<div><label style="font-size:0.68rem;font-weight:600;">Satuan</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.satuan || '%') + '" oninput="updateCapaianRowField(' + i + ',\'satuan\',this.value)"></div>' +
         '</div>';
 
         html += '<div class="form-row" style="margin-top:5px;">' +
             '<div class="form-group" style="margin-bottom:0;"><label>Arah Target</label>' +
             '<select data-focus-target="' + rowTarget + '" onchange="updateCapaianRowField(' + i + ',\'modeBanding\',this.value)">' +
-                '<option value="gte"' + (modeVal === 'gte' ? ' selected' : '') + '>Minimal &ge; Target (Makin tinggi baik)</option>' +
-                '<option value="lte"' + (modeVal === 'lte' ? ' selected' : '') + '>Maksimal &le; Target (Waktu/DO/Error)</option>' +
+                '<option value="gte"' + (modeVal === 'gte' ? ' selected' : '') + '>Minimal &ge; Target</option>' +
+                '<option value="lte"' + (modeVal === 'lte' ? ' selected' : '') + '>Maksimal &le; Target (Waktu/DO)</option>' +
             '</select></div>' +
-            '<div class="form-group" style="margin-bottom:0;"><label>Keterangan / Analisis Singkat</label>' +
-            '<input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.keterangan || '') + '" placeholder="Catatan bukti/analisis..." oninput="updateCapaianRowField(' + i + ',\'keterangan\',this.value)"></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Keterangan / Analisis</label>' +
+            '<input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.keterangan || '') + '" oninput="updateCapaianRowField(' + i + ',\'keterangan\',this.value)"></div>' +
         '</div>';
 
         html += '<div id="capRowStatus_' + i + '" class="metric-subtotal-bar ' + ev.barClass + '"><span>Capaian: ' + ev.pctText + '</span><span>Status: ' + ev.statusLabel + '</span></div>';
@@ -1244,7 +1379,168 @@ function renderCapaianRowsBuilder() {
 }
 
 // ==========================================================================
-// BAGIAN 8: MODUL 2 — REALISASI ANGGARAN & SERAPAN BIAYA OTOMATIS
+// BAGIAN 8: MODUL BAB IV.1 — EVALUASI KETEPATAN 4+1 DIMENSI & PERUBAHAN
+// ==========================================================================
+
+function addEval4DRow() {
+    var em = getActiveLap().eval4DModule;
+    if (!em.rows) em.rows = [];
+    em.rows.push({ dimensi: 'Dimensi Baru', rencana: '', realisasi: '', ketepatan: 'Tepat', kendala: '', usulanPerubahan: '' });
+    scheduleAutoSave();
+    renderEval4DRowsBuilder();
+    updatePreview('modul-eval4d-row-' + (em.rows.length - 1));
+}
+
+function removeEval4DRow(idx) {
+    var arr = getActiveLap().eval4DModule.rows;
+    arr.splice(idx, 1);
+    scheduleAutoSave();
+    renderEval4DRowsBuilder();
+    updatePreview(arr.length > 0 ? ('modul-eval4d-row-' + Math.min(idx, arr.length - 1)) : 'modul-eval4d');
+}
+
+function moveEval4DRow(idx, delta) {
+    var arr = getActiveLap().eval4DModule.rows;
+    var target = idx + delta;
+    if (target < 0 || target >= arr.length) return;
+    var tmp = arr[idx]; arr[idx] = arr[target]; arr[target] = tmp;
+    scheduleAutoSave();
+    renderEval4DRowsBuilder();
+    updatePreview('modul-eval4d-row-' + target);
+}
+
+function updateEval4DRowField(idx, field, val) {
+    var row = getActiveLap().eval4DModule.rows[idx];
+    if (!row) return;
+    row[field] = val;
+    scheduleAutoSave();
+    updatePreview('modul-eval4d-row-' + idx);
+}
+
+function renderEval4DRowsBuilder() {
+    var el = document.getElementById('lapEval4DRowsContainer');
+    if (!el) return;
+    var rows = (getActiveLap().eval4DModule && getActiveLap().eval4DModule.rows) ? getActiveLap().eval4DModule.rows : [];
+    if (rows.length === 0) {
+        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada baris evaluasi 4+1 dimensi.</div>';
+        return;
+    }
+
+    var html = '';
+    for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var rowTarget = 'modul-eval4d-row-' + i;
+        html += '<div class="eval4d-row-card" data-focus-target="' + rowTarget + '">';
+        html += '<div class="builder-item-header" style="margin-bottom:5px;"><span>Dimensi #' + (i + 1) + ': ' + escapeHtml(r.dimensi || '-') + '</span><div class="builder-actions">';
+        if (i > 0) html += '<button type="button" class="btn btn-xs btn-ghost" onclick="moveEval4DRow(' + i + ',-1)"><i class="fa-solid fa-arrow-up"></i></button>';
+        if (i < rows.length - 1) html += '<button type="button" class="btn btn-xs btn-ghost" onclick="moveEval4DRow(' + i + ',1)"><i class="fa-solid fa-arrow-down"></i></button>';
+        html += '<button type="button" class="btn btn-xs btn-danger" onclick="removeEval4DRow(' + i + ')"><i class="fa-solid fa-trash"></i></button>';
+        html += '</div></div>';
+
+        html += '<div class="form-row" style="margin-bottom:5px;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Dimensi Evaluasi</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.dimensi || '') + '" oninput="updateEval4DRowField(' + i + ',\'dimensi\',this.value)"></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Penilaian Ketepatan</label>' +
+            '<select data-focus-target="' + rowTarget + '" onchange="updateEval4DRowField(' + i + ',\'ketepatan\',this.value)">' +
+                ['Tepat', 'Sebagian Tepat', 'Perlu Penyesuaian', 'Tidak Tepat'].map(function (opt) {
+                    return '<option value="' + opt + '"' + ((r.ketepatan || 'Tepat') === opt ? ' selected' : '') + '>' + opt + '</option>';
+                }).join('') +
+            '</select></div></div>';
+
+        html += '<div class="form-row" style="margin-bottom:5px;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Rencana (KAK/RPK)</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEval4DRowField(' + i + ',\'rencana\',this.value)">' + escapeHtml(r.rencana || '') + '</textarea></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Realisasi Lapangan</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEval4DRowField(' + i + ',\'realisasi\',this.value)">' + escapeHtml(r.realisasi || '') + '</textarea></div></div>';
+
+        html += '<div class="form-row" style="margin-bottom:0;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Kendala / Deviasi</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEval4DRowField(' + i + ',\'kendala\',this.value)">' + escapeHtml(r.kendala || '') + '</textarea></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Kemungkinan / Usulan Perubahan</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEval4DRowField(' + i + ',\'usulanPerubahan\',this.value)">' + escapeHtml(r.usulanPerubahan || '') + '</textarea></div></div>';
+        html += '</div>';
+    }
+    el.innerHTML = html;
+}
+
+// ==========================================================================
+// BAGIAN 9: MODUL BAB IV.2 — EVALUASI KETERLIBATAN LINTAS PROGRAM & SEKTOR
+// ==========================================================================
+
+function addEvalLpLsRow() {
+    var lm = getActiveLap().evalLpLsModule;
+    if (!lm.rows) lm.rows = [];
+    lm.rows.push({ unsur: '', jenis: 'LS', peranRencana: '', dukunganNyata: '', hambatan: '', masukan: '', rtlTl: '' });
+    scheduleAutoSave();
+    renderEvalLpLsRowsBuilder();
+    updatePreview('modul-lpls-row-' + (lm.rows.length - 1));
+}
+
+function removeEvalLpLsRow(idx) {
+    var arr = getActiveLap().evalLpLsModule.rows;
+    arr.splice(idx, 1);
+    scheduleAutoSave();
+    renderEvalLpLsRowsBuilder();
+    updatePreview(arr.length > 0 ? ('modul-lpls-row-' + Math.min(idx, arr.length - 1)) : 'modul-lpls');
+}
+
+function moveEvalLpLsRow(idx, delta) {
+    var arr = getActiveLap().evalLpLsModule.rows;
+    var target = idx + delta;
+    if (target < 0 || target >= arr.length) return;
+    var tmp = arr[idx]; arr[idx] = arr[target]; arr[target] = tmp;
+    scheduleAutoSave();
+    renderEvalLpLsRowsBuilder();
+    updatePreview('modul-lpls-row-' + target);
+}
+
+function updateEvalLpLsRowField(idx, field, val) {
+    var row = getActiveLap().evalLpLsModule.rows[idx];
+    if (!row) return;
+    row[field] = val;
+    scheduleAutoSave();
+    updatePreview('modul-lpls-row-' + idx);
+}
+
+function renderEvalLpLsRowsBuilder() {
+    var el = document.getElementById('lapEvalLpLsRowsContainer');
+    if (!el) return;
+    var rows = (getActiveLap().evalLpLsModule && getActiveLap().evalLpLsModule.rows) ? getActiveLap().evalLpLsModule.rows : [];
+    if (rows.length === 0) {
+        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada unsur LP/LS. Klik "+ Tambah Unsur Lintas Program / Lintas Sektor".</div>';
+        return;
+    }
+
+    var html = '';
+    for (var i = 0; i < rows.length; i++) {
+        var r = rows[i];
+        var rowTarget = 'modul-lpls-row-' + i;
+        html += '<div class="lpls-row-card" data-focus-target="' + rowTarget + '">';
+        html += '<div class="builder-item-header" style="margin-bottom:5px;"><span>Unsur LP/LS #' + (i + 1) + '</span><div class="builder-actions">';
+        if (i > 0) html += '<button type="button" class="btn btn-xs btn-ghost" onclick="moveEvalLpLsRow(' + i + ',-1)"><i class="fa-solid fa-arrow-up"></i></button>';
+        if (i < rows.length - 1) html += '<button type="button" class="btn btn-xs btn-ghost" onclick="moveEvalLpLsRow(' + i + ',1)"><i class="fa-solid fa-arrow-down"></i></button>';
+        html += '<button type="button" class="btn btn-xs btn-danger" onclick="removeEvalLpLsRow(' + i + ')"><i class="fa-solid fa-trash"></i></button>';
+        html += '</div></div>';
+
+        html += '<div class="form-row" style="margin-bottom:5px;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Unsur / Instansi (LP atau LS)</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.unsur || '') + '" placeholder="Mis. Pemerintah Desa / Lab / KUA" oninput="updateEvalLpLsRowField(' + i + ',\'unsur\',this.value)"></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Kategori</label>' +
+            '<select data-focus-target="' + rowTarget + '" onchange="updateEvalLpLsRowField(' + i + ',\'jenis\',this.value)">' +
+                ['LP', 'LS', 'LP/LS'].map(function (k) { return '<option value="' + k + '"' + ((r.jenis || 'LS') === k ? ' selected' : '') + '>' + (k === 'LP' ? 'Lintas Program (LP)' : (k === 'LS' ? 'Lintas Sektor (LS)' : 'Gabungan LP/LS')) + '</option>'; }).join('') +
+            '</select></div></div>';
+
+        html += '<div class="form-row" style="margin-bottom:5px;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Peran Direncanakan</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEvalLpLsRowField(' + i + ',\'peranRencana\',this.value)">' + escapeHtml(r.peranRencana || '') + '</textarea></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Bentuk Dukungan Nyata</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEvalLpLsRowField(' + i + ',\'dukunganNyata\',this.value)">' + escapeHtml(r.dukunganNyata || '') + '</textarea></div></div>';
+
+        html += '<div class="form-row" style="margin-bottom:5px;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Hambatan Keterlibatan</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEvalLpLsRowField(' + i + ',\'hambatan\',this.value)">' + escapeHtml(r.hambatan || '') + '</textarea></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Masukan / Umpan Balik LP/LS</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEvalLpLsRowField(' + i + ',\'masukan\',this.value)">' + escapeHtml(r.masukan || '') + '</textarea></div></div>';
+
+        html += '<div class="form-group" style="margin-bottom:0;"><label>RTL &amp; Realisasi Tindak Lanjut (TL) Penguatan Kemitraan</label>' +
+            '<textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateEvalLpLsRowField(' + i + ',\'rtlTl\',this.value)">' + escapeHtml(r.rtlTl || '') + '</textarea></div>';
+        html += '</div>';
+    }
+    el.innerHTML = html;
+}
+
+// ==========================================================================
+// BAGIAN 10: MODUL BAB VI — REALISASI ANGGARAN & SERAPAN BIAYA
 // ==========================================================================
 
 function computeBiayaRowMetrics(row) {
@@ -1263,9 +1559,12 @@ function computeBiayaTotals(lap) {
         totalPagu += m.pagu;
         totalReal += m.realisasi;
     }
-    var totalSisa = totalPagu - totalReal;
-    var totalSerapan = totalPagu > 0 ? (totalReal / totalPagu) * 100 : 0;
-    return { totalPagu: totalPagu, totalRealisasi: totalReal, totalSisa: totalSisa, totalSerapanPct: totalSerapan };
+    return {
+        totalPagu: totalPagu,
+        totalRealisasi: totalReal,
+        totalSisa: totalPagu - totalReal,
+        totalSerapanPct: totalPagu > 0 ? (totalReal / totalPagu) * 100 : 0
+    };
 }
 
 function updateBiayaTotalDisplay() {
@@ -1287,7 +1586,10 @@ function syncAllMetricsToRingkasan(silentFocus) {
             var ev = evaluateCapaianRow(r);
             parts.push(r.indikator + ': ' + formatNumberID(r.realisasi) + ' ' + (r.satuan || '') + ' (' + ev.statusLabel + ')');
         }
-        lap.ringkasan.hasil = cs.okCount + ' dari ' + cs.total + ' indikator mencapai target (rata-rata ' + formatPercentID(cs.avgPct) + '): ' + parts.join('; ') + '.';
+        var toolNote = (lap.smartToolModule && lap.smartToolModule.enabled && lap.smartToolModule.summary)
+            ? (' Hasil Smart Tool: ' + lap.smartToolModule.summary)
+            : '';
+        lap.ringkasan.hasil = cs.okCount + ' dari ' + cs.total + ' indikator mencapai target (rata-rata ' + formatPercentID(cs.avgPct) + '): ' + parts.join('; ') + '.' + toolNote;
         var elH = document.getElementById('lapSumHasil');
         if (elH) elH.value = lap.ringkasan.hasil;
     }
@@ -1306,13 +1608,7 @@ function syncAllMetricsToRingkasan(silentFocus) {
 
 function addBiayaRow() {
     var lap = getActiveLap();
-    lap.biayaModule.rows.push({
-        uraian: '',
-        sumberDana: (lap.sumberDana || 'BOK').split(' ')[0] || 'BOK',
-        pagu: 0,
-        realisasi: 0,
-        keterangan: ''
-    });
+    lap.biayaModule.rows.push({ uraian: '', sumberDana: (lap.sumberDana || 'BOK').split(' ')[0] || 'BOK', pagu: 0, realisasi: 0, keterangan: '' });
     scheduleAutoSave();
     renderBiayaRowsBuilder();
     updateBiayaTotalDisplay();
@@ -1360,7 +1656,7 @@ function renderBiayaRowsBuilder() {
     if (!el) return;
     var rows = (getActiveLap().biayaModule && getActiveLap().biayaModule.rows) ? getActiveLap().biayaModule.rows : [];
     if (rows.length === 0) {
-        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada komponen biaya. Klik "+ Tambah Komponen Realisasi Biaya" atau Impor dari CSV KAP/KAK.</div>';
+        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada komponen biaya. Klik "+ Tambah Komponen" atau Impor dari CSV KAP/KAK.</div>';
         return;
     }
 
@@ -1378,16 +1674,16 @@ function renderBiayaRowsBuilder() {
         html += '</div></div>';
 
         html += '<div class="form-group" style="margin-bottom:5px;"><label>Uraian Belanja / Komponen</label>' +
-            '<input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.uraian || '') + '" placeholder="Mis. Konsumsi Snack / Transport Petugas" oninput="updateBiayaRowField(' + i + ',\'uraian\',this.value)"></div>';
+            '<input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.uraian || '') + '" oninput="updateBiayaRowField(' + i + ',\'uraian\',this.value)"></div>';
 
         html += '<div class="biaya-calc-grid">' +
             '<div><label style="font-size:0.68rem;font-weight:600;">Pagu (Rp)</label><input type="number" min="0" step="1000" data-focus-target="' + rowTarget + '" value="' + m.pagu + '" oninput="updateBiayaRowField(' + i + ',\'pagu\',this.value)"></div>' +
             '<div><label style="font-size:0.68rem;font-weight:600;">Realisasi (Rp)</label><input type="number" min="0" step="1000" data-focus-target="' + rowTarget + '" value="' + m.realisasi + '" oninput="updateBiayaRowField(' + i + ',\'realisasi\',this.value)"></div>' +
-            '<div><label style="font-size:0.68rem;font-weight:600;">Sumber Dana</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.sumberDana || '') + '" placeholder="BOK/BLUD" oninput="updateBiayaRowField(' + i + ',\'sumberDana\',this.value)"></div>' +
+            '<div><label style="font-size:0.68rem;font-weight:600;">Sumber</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.sumberDana || '') + '" oninput="updateBiayaRowField(' + i + ',\'sumberDana\',this.value)"></div>' +
         '</div>';
 
-        html += '<div class="form-group" style="margin-top:5px; margin-bottom:0;"><label>Keterangan Bukti SPJ</label>' +
-            '<input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.keterangan || '') + '" placeholder="Mis. Kuitansi & daftar hadir terlampir" oninput="updateBiayaRowField(' + i + ',\'keterangan\',this.value)"></div>';
+        html += '<div class="form-group" style="margin-top:5px; margin-bottom:0;"><label>Keterangan SPJ</label>' +
+            '<input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.keterangan || '') + '" oninput="updateBiayaRowField(' + i + ',\'keterangan\',this.value)"></div>';
 
         html += '<div id="biayaRowBar_' + i + '" class="metric-subtotal-bar ' + (m.sisa < 0 ? 'is-low' : 'is-ok') + '"><span>Serapan: ' + formatPercentID(m.serapanPct) + '</span><span>Sisa: ' + formatRupiah(m.sisa) + '</span></div>';
         html += '</div>';
@@ -1396,12 +1692,12 @@ function renderBiayaRowsBuilder() {
 }
 
 // ==========================================================================
-// BAGIAN 9: MODUL 3 — MATRIKS ANALISIS MASALAH, RTL & TINDAK LANJUT (PDCA)
+// BAGIAN 11: MODUL BAB VII — CLOSED-LOOP ANALISIS MASALAH, RTL & REALISASI TL
 // ==========================================================================
 
 function addRtlRow() {
     var rm = getActiveLap().rtlModule;
-    rm.rows.push({ masalah: '', akarMasalah: '', rtl: '', pj: '', targetWaktu: '', statusTL: 'Direncanakan' });
+    rm.rows.push({ masalah: '', akarMasalah: '', rtl: '', realisasiTL: '', pj: '', targetWaktu: '', evaluasiTL: 'Dalam Pemantauan' });
     scheduleAutoSave();
     renderRtlRowsBuilder();
     updatePreview('modul-rtl-row-' + (rm.rows.length - 1));
@@ -1438,13 +1734,14 @@ function renderRtlRowsBuilder() {
     if (!el) return;
     var rows = (getActiveLap().rtlModule && getActiveLap().rtlModule.rows) ? getActiveLap().rtlModule.rows : [];
     if (rows.length === 0) {
-        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada baris masalah &amp; RTL. Klik "+ Tambah Baris Masalah &amp; RTL".</div>';
+        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada baris analisis masalah &amp; RTL.</div>';
         return;
     }
 
     var html = '';
     for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
+        var evalVal = (r.evaluasiTL !== undefined) ? r.evaluasiTL : (r.statusTL || '');
         var rowTarget = 'modul-rtl-row-' + i;
 
         html += '<div class="rtl-row-card" data-focus-target="' + rowTarget + '">';
@@ -1454,17 +1751,18 @@ function renderRtlRowsBuilder() {
         html += '<button type="button" class="btn btn-xs btn-danger" onclick="removeRtlRow(' + i + ')"><i class="fa-solid fa-trash"></i></button>';
         html += '</div></div>';
 
-        html += '<div class="form-group" style="margin-bottom:5px;"><label>Permasalahan / Temuan / Gap</label>' +
-            '<textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateRtlRowField(' + i + ',\'masalah\',this.value)">' + escapeHtml(r.masalah || '') + '</textarea></div>';
-        html += '<div class="form-group" style="margin-bottom:5px;"><label>Analisis Akar Masalah (5 Whys / Fishbone)</label>' +
-            '<textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateRtlRowField(' + i + ',\'akarMasalah\',this.value)">' + escapeHtml(r.akarMasalah || '') + '</textarea></div>';
-        html += '<div class="form-group" style="margin-bottom:5px;"><label>Rencana Tindak Lanjut (RTL) / Tindakan Perbaikan</label>' +
-            '<textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateRtlRowField(' + i + ',\'rtl\',this.value)">' + escapeHtml(r.rtl || '') + '</textarea></div>';
+        html += '<div class="form-row" style="margin-bottom:5px;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Kendala / Hambatan / Gap</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateRtlRowField(' + i + ',\'masalah\',this.value)">' + escapeHtml(r.masalah || '') + '</textarea></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Akar Masalah (5 Whys)</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateRtlRowField(' + i + ',\'akarMasalah\',this.value)">' + escapeHtml(r.akarMasalah || '') + '</textarea></div></div>';
+
+        html += '<div class="form-row" style="margin-bottom:5px;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Rencana Tindak Lanjut (RTL)</label><textarea rows="2" data-focus-target="' + rowTarget + '" oninput="updateRtlRowField(' + i + ',\'rtl\',this.value)">' + escapeHtml(r.rtl || '') + '</textarea></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label>Realisasi Tindak Lanjut (TL)</label><textarea rows="2" data-focus-target="' + rowTarget + '" placeholder="Langkah nyata yang sudah/sedang dieksekusi..." oninput="updateRtlRowField(' + i + ',\'realisasiTL\',this.value)">' + escapeHtml(r.realisasiTL || '') + '</textarea></div></div>';
 
         html += '<div class="form-row-3">' +
             '<div><label style="font-size:0.68rem;font-weight:600;">PJ Pelaksana</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.pj || '') + '" oninput="updateRtlRowField(' + i + ',\'pj\',this.value)"></div>' +
             '<div><label style="font-size:0.68rem;font-weight:600;">Target Waktu</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.targetWaktu || '') + '" oninput="updateRtlRowField(' + i + ',\'targetWaktu\',this.value)"></div>' +
-            '<div><label style="font-size:0.68rem;font-weight:600;">Status TL / Evaluasi</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(r.statusTL || '') + '" oninput="updateRtlRowField(' + i + ',\'statusTL\',this.value)"></div>' +
+            '<div><label style="font-size:0.68rem;font-weight:600;">Evaluasi TL / Revisi RPK</label><input type="text" data-focus-target="' + rowTarget + '" value="' + escapeHtml(evalVal) + '" oninput="updateRtlRowField(' + i + ',\'evaluasiTL\',this.value)"></div>' +
         '</div>';
         html += '</div>';
     }
@@ -1472,7 +1770,7 @@ function renderRtlRowsBuilder() {
 }
 
 // ==========================================================================
-// BAGIAN 10: MODUL 4 — DOKUMENTASI FOTO KEGIATAN (KOMPRESI CANVAS BROWSER)
+// BAGIAN 12: KOMPRESOR FOTO CANVAS & 5 OPSI LAMPIRAN BAWAAN (DEFAULT AKTIF)
 // ==========================================================================
 
 function compressImageFileToDataUrl(file, maxWidth, quality) {
@@ -1483,22 +1781,15 @@ function compressImageFileToDataUrl(file, maxWidth, quality) {
             img.onload = function () {
                 var w = img.naturalWidth || img.width;
                 var h = img.naturalHeight || img.height;
-                if (w > maxWidth) {
-                    h = Math.round((h * maxWidth) / w);
-                    w = maxWidth;
-                }
+                if (w > maxWidth) { h = Math.round((h * maxWidth) / w); w = maxWidth; }
                 var canvas = document.createElement('canvas');
-                canvas.width = w;
-                canvas.height = h;
+                canvas.width = w; canvas.height = h;
                 var ctx = canvas.getContext('2d');
                 ctx.fillStyle = '#ffffff';
                 ctx.fillRect(0, 0, w, h);
                 ctx.drawImage(img, 0, 0, w, h);
-                try {
-                    resolve(canvas.toDataURL('image/jpeg', quality || 0.78));
-                } catch (err) {
-                    resolve(e.target.result);
-                }
+                try { resolve(canvas.toDataURL('image/jpeg', quality || 0.78)); }
+                catch (err) { resolve(e.target.result); }
             };
             img.onerror = function () { reject(new Error('Gagal memproses gambar ' + file.name)); };
             img.src = e.target.result;
@@ -1546,8 +1837,7 @@ function handleActivityFotosUpload(event) {
 }
 
 function removeFotoItem(idx) {
-    var items = getActiveLap().fotoModule.items;
-    items.splice(idx, 1);
+    getActiveLap().fotoModule.items.splice(idx, 1);
     scheduleAutoSave();
     renderFotoItemsBuilder();
     updatePreview('modul-foto');
@@ -1576,7 +1866,7 @@ function renderFotoItemsBuilder() {
     if (!el) return;
     var items = (getActiveLap().fotoModule && getActiveLap().fotoModule.items) ? getActiveLap().fotoModule.items : [];
     if (items.length === 0) {
-        el.innerHTML = '<div class="help-text" style="font-style:italic;">Belum ada foto kegiatan diunggah. Klik tombol "Pilih / Tambah Foto Kegiatan" di atas.</div>';
+        el.innerHTML = '<div class="help-text" style="font-style:italic;">Belum ada foto diunggah. Klik tombol "Pilih / Tambah Foto Kegiatan" di atas.</div>';
         return;
     }
 
@@ -1593,22 +1883,50 @@ function renderFotoItemsBuilder() {
         html += '<div class="foto-item-layout">' +
             '<div class="foto-thumb-wrap">' + (it.dataUrl ? ('<img src="' + it.dataUrl + '" alt="Foto" class="foto-thumb-img">') : '<i class="fa-solid fa-image" style="color:#94a3b8;"></i>') + '</div>' +
             '<div>' +
-                '<div class="form-group" style="margin-bottom:4px;"><label>Keterangan Foto</label>' +
-                '<input type="text" data-focus-target="modul-foto" value="' + escapeHtml(it.caption || '') + '" placeholder="Mis. Pembukaan kegiatan / Pengukuran TD..." oninput="updateFotoItemField(' + i + ',\'caption\',this.value)"></div>' +
+                '<div class="form-group" style="margin-bottom:4px;"><label>Keterangan Foto</label><input type="text" data-focus-target="modul-foto" value="' + escapeHtml(it.caption || '') + '" oninput="updateFotoItemField(' + i + ',\'caption\',this.value)"></div>' +
                 '<div class="form-row">' +
                     '<input type="text" data-focus-target="modul-foto" value="' + escapeHtml(it.tanggal || '') + '" placeholder="Tanggal & jam" oninput="updateFotoItemField(' + i + ',\'tanggal\',this.value)">' +
                     '<input type="text" data-focus-target="modul-foto" value="' + escapeHtml(it.lokasi || '') + '" placeholder="Lokasi / Geotag" oninput="updateFotoItemField(' + i + ',\'lokasi\',this.value)">' +
-                '</div>' +
-            '</div>' +
-        '</div>';
-        html += '</div>';
+                '</div></div></div></div>';
     }
     el.innerHTML = html;
 }
 
-// ==========================================================================
-// BAGIAN 11: MULTI-LAMPIRAN & TEMPLATE CEPAT BUKTI UDNF
-// ==========================================================================
+function ensureAllEnabledDefaultLampirans(lap) {
+    if (!lap.lampirans) lap.lampirans = [];
+    if (!lap.lampiranOptions) lap.lampiranOptions = { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true };
+    var tags = ['notulensi', 'daftar_hadir', 'umpan_balik', 'smart_tool'];
+    tags.forEach(function (tg) {
+        if (lap.lampiranOptions[tg]) {
+            var exists = lap.lampirans.some(function (l) { return l.tag === tg; });
+            if (!exists) lap.lampirans.push(createTaggedLampiran(tg, lap));
+        }
+    });
+}
+
+function toggleDefaultLampiranOption(tag, checked) {
+    var lap = getActiveLap();
+    if (!lap.lampiranOptions) lap.lampiranOptions = { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true };
+    if (!lap.lampirans) lap.lampirans = [];
+    lap.lampiranOptions[tag] = !!checked;
+
+    var idx = -1;
+    for (var i = 0; i < lap.lampirans.length; i++) {
+        if (lap.lampirans[i].tag === tag) { idx = i; break; }
+    }
+
+    if (checked && idx === -1) {
+        lap.lampirans.push(createTaggedLampiran(tag, lap));
+        idx = lap.lampirans.length - 1;
+    } else if (!checked && idx >= 0) {
+        lap.lampirans.splice(idx, 1);
+        idx = -1;
+    }
+
+    scheduleAutoSave();
+    renderLapLampiransBuilder();
+    updatePreview(idx >= 0 ? ('lamp-' + idx) : 'ttd-akhir');
+}
 
 function setLapLampiranOrientation(idx, val) {
     var lp = getActiveLap().lampirans[idx];
@@ -1622,81 +1940,27 @@ function setLapLampiranOrientation(idx, val) {
 function addLapLampiran(templateType) {
     var lap = getActiveLap();
     if (!lap.lampirans) lap.lampirans = [];
-
-    if (templateType === 'notulensi') {
-        lap.lampirans.push({
-            judul: 'NOTULENSI KEGIATAN / PERTEMUAN',
-            intro: 'Hari / Tanggal : ' + (lap.periodePelaksanaan || formatTanggalIndo(lap.tanggal)) + '\nTempat : ' + (lap.lokasi || '-') + '\nPimpinan / Pemateri : ' + (lap.namaPenyusun || '-') + '\nAgenda : ' + (lap.judul || '-'),
-            orientation: 'portrait',
-            tables: [
-                {
-                    judul: 'Catatan Jalannya Kegiatan, Diskusi & Kesepakatan',
-                    cols: ['No', 'Tahap / Pokok Bahasan', 'Uraian Pembahasan & Tanya Jawab', 'Keputusan / Tindak Lanjut'],
-                    rows: [
-                        ['1', 'Pembukaan & Pengarahan', 'Pembukaan oleh pimpinan/penanggung jawab kegiatan dan penyampaian tujuan.', 'Peserta memahami alur kegiatan'],
-                        ['2', 'Penyampaian Materi / Evaluasi', 'Paparan hasil/materi pokok sesuai KAK dan diskusi interaktif.', 'Tercatat poin masalah utama'],
-                        ['3', 'Kesepakatan & Penutup', 'Perumusan kesepakatan RTL, pembagian PJ, dan penutupan.', 'Seluruh peserta menyepakati RTL']
-                    ]
-                }
-            ],
-            outro: 'Notulen dibuat dengan sebenar-benarnya sebagai bukti rekaman pelaksanaan kegiatan.'
-        });
-    } else if (templateType === 'daftar_hadir') {
-        var emptyRows = [];
-        for (var n = 1; n <= 10; n++) {
-            emptyRows.push([String(n), '', '', '', '']);
-        }
-        lap.lampirans.push({
-            judul: 'DAFTAR HADIR PESERTA KEGIATAN',
-            intro: 'Kegiatan : ' + (lap.judul || '-') + '\nWaktu / Tempat : ' + (lap.periodePelaksanaan || '-') + ' / ' + (lap.lokasi || '-'),
-            orientation: 'portrait',
-            tables: [
-                {
-                    judul: 'Formulir Daftar Hadir Peserta',
-                    cols: ['No', 'Nama Lengkap', 'Jabatan / Unsur / Desa', 'No. HP', 'Tanda Tangan'],
-                    rows: emptyRows
-                }
-            ],
-            outro: ''
-        });
-    } else if (templateType === 'umpan_balik') {
-        lap.lampirans.push({
-            judul: 'REKAPITULASI UMPAN BALIK & KELUHAN SASARAN KEGIATAN',
-            intro: 'Rekap masukan/umpan balik dari sasaran, masyarakat, lintas program, atau lintas sektor sebagai bukti pemenuhan standar akses & evaluasi (EP 1.1.2 / 2.2.2).',
-            orientation: 'landscape',
-            tables: [
-                {
-                    judul: 'Tabel Identifikasi, Analisis & Tindak Lanjut Umpan Balik',
-                    cols: ['No', 'Sumber Umpan Balik', 'Uraian Masukan / Keluhan', 'Analisis Penyebab', 'Tindak Lanjut Perbaikan', 'Evaluasi Hasil'],
-                    rows: [
-                        ['1', 'Peserta / Sasaran', '[Uraikan saran atau keluhan sasaran]', '[Penyebab utama]', '[Langkah perbaikan konkret]', '[Terlaksana / Terpantau]']
-                    ]
-                }
-            ],
-            outro: ''
-        });
-    } else {
-        lap.lampirans.push({
-            judul: 'LAMPIRAN PENDUKUNG KEGIATAN ' + (lap.lampirans.length + 1),
-            intro: '',
-            orientation: 'portrait',
-            tables: [],
-            outro: ''
-        });
-    }
-
+    lap.lampirans.push(createTaggedLampiran(templateType || 'blank', lap));
     scheduleAutoSave();
     renderLapLampiransBuilder();
     updatePreview('lamp-' + (lap.lampirans.length - 1));
 }
 
 function removeLapLampiran(idx) {
+    var lap = getActiveLap();
+    var lp = lap.lampirans[idx];
+    if (!lp) return;
     if (!confirm('Hapus Lampiran ' + getRoman(idx) + '?')) return;
-    var lamps = getActiveLap().lampirans;
-    lamps.splice(idx, 1);
+    if (lp.tag && lap.lampiranOptions && lap.lampiranOptions[lp.tag] !== undefined) {
+        lap.lampiranOptions[lp.tag] = false;
+        var mapChk = { notulensi: 'lapOptLampNotulensi', daftar_hadir: 'lapOptLampHadir', umpan_balik: 'lapOptLampUmpanBalik', smart_tool: 'lapOptLampSmartTool' };
+        var chk = document.getElementById(mapChk[lp.tag]);
+        if (chk) chk.checked = false;
+    }
+    lap.lampirans.splice(idx, 1);
     scheduleAutoSave();
     renderLapLampiransBuilder();
-    updatePreview(lamps.length > 0 ? ('lamp-' + Math.min(idx, lamps.length - 1)) : 'ttd-akhir');
+    updatePreview(lap.lampirans.length > 0 ? ('lamp-' + Math.min(idx, lap.lampirans.length - 1)) : 'ttd-akhir');
 }
 
 function moveLapLampiran(idx, delta) {
@@ -1722,7 +1986,7 @@ function renderLapLampiransBuilder() {
     if (!el) return;
     var lamps = getActiveLap().lampirans || [];
     if (lamps.length === 0) {
-        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada lampiran tambahan. Gunakan tombol "+ Template Notulensi / Daftar Hadir / Umpan Balik" di atas bila perlu.</div>';
+        el.innerHTML = '<div class="help-text" style="font-style:italic; margin-bottom:6px;">Belum ada lampiran aktif. Centang opsi lampiran di atas atau klik "+ Lampiran Baru".</div>';
         return;
     }
 

@@ -1,19 +1,37 @@
 // ==========================================================================
-// Laporan Kegiatan Akreditasi Puskesmas Builder Pro v1.1 by Anwar Hidayat
-// Modul 1/4: Konfigurasi Inti, Pemuat CSV Standar Akreditasi 2-Arah (KMK
-//            165/2023 x ILP x CKG), 6 Preset Lengkap, State & Auto-Save Lokal
+// Laporan Kegiatan Akreditasi Puskesmas Builder Pro v2.0 by Anwar Hidayat
+// Modul 1/5: Mesin Relasional 12 CSV (10+2), Pengendali Sidebar Collapsible
+//            & Resizable Splitter, 6 Preset Kaya 8 Bab (Evaluasi 4+1D, LP/LS,
+//            CKG Pengganti PIS-PK, Default Semua Lampiran), & Auto-Save Lokal
 // ==========================================================================
 
-// KONFIGURASI PATEN CLOUDFLARE WORKERS (API KEY TERENKRIPSI DI SERVER WORKER)
-// Sesuaikan URL & token ini tepat sesuai Worker Cloudflare yang Anda deploy di Tahap 6
 var AI_WORKER_CONFIG = {
     url: 'https://puskesmas-laporan-ai.sip-puskesmas-jambesari.workers.dev',
     token: 'Jambesari2027',
-    maxTotalBytes: 4 * 1024 * 1024 // Batas total file acuan 4 MB
+    maxTotalBytes: 4 * 1024 * 1024 // Maksimal total file acuan 4 MB
 };
 
-var CATALOG_CSV_PATH = 'assets/standar-akreditasi-laporan-ilp.csv';
-var LOCAL_STORAGE_KEY = 'puskesmas_laporan_builder_pro_v11';
+var LOCAL_STORAGE_KEY = 'puskesmas_laporan_builder_pro_v20';
+var LAYOUT_STORAGE_KEY = 'puskesmas_laporan_layout_v20';
+
+var CATALOG_ASSETS = {
+    master: 'assets/00-master-relasional.csv',
+    mapping: 'assets/01-mapping-ilp-akreditasi.csv',
+    klasters: [
+        'k1-klaster1-manajemen.csv',
+        'k2-klaster2-ibu-anak-remaja.csv',
+        'k3-klaster3-dewasa-lansia.csv',
+        'k4-klaster4-p2m-kesling.csv',
+        'k5-lintas-klaster-ukp.csv'
+    ],
+    babs: [
+        'b1-bab1-kmp.csv',
+        'b2-bab2-ukm-ckg.csv',
+        'b3-bab3-ukp-lab-farmasi.csv',
+        'b4-bab4-ppn.csv',
+        'b5-bab5-pmp-mutu.csv'
+    ]
+};
 
 var PAPER_SIZES = {
     a4: { w: '210mm', h: '297mm', label: 'A4' },
@@ -62,13 +80,13 @@ var ROMAN_NUMERALS = [
     'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'
 ];
 
-var currentDocMode = 'kegiatan';   // 'kegiatan' | 'program' | 'khusus'
-var currentPaperSize = 'a4';       // 'a4' | 'f4'
-var currentFontFamily = 'arial';   // 'arial' | 'calibri' | 'times'
-var currentFontSize = 11;          // 10 | 11 | 12
-var currentLineSpacing = '1.15';   // '1' | '1.15' | '1.5'
-var currentPreviewZoom = '100';    // 'fit' | '75' | '85' | '100'
-var currentGuidanceDir = 'by_klaster'; // 'by_klaster' | 'by_ep'
+var currentDocMode = 'kegiatan';
+var currentPaperSize = 'a4';
+var currentFontFamily = 'arial';
+var currentFontSize = 11;
+var currentLineSpacing = '1.15';
+var currentPreviewZoom = '100';
+var currentGuidanceDir = 'by_klaster'; // 'by_klaster' | 'by_ep' | 'by_map'
 
 var customLogoDataUrl = '';
 var totalRenderedPages = 1;
@@ -76,12 +94,26 @@ var lastFocusedTarget = null;
 var previewResizeTimer = null;
 var autoSaveTimer = null;
 
-// Data katalog standar akreditasi aktif (dimuat dari assets/standar-akreditasi-laporan-ilp.csv)
-var accreditationCatalog = [];
-var catalogSourceLabel = 'Memuat...';
+// Status Tata Letak Sidebar (Collapsible + Resizable)
+var sidebarState = {
+    collapsed: false,
+    widthPx: 520
+};
+
+// Penyimpanan Memori Relasional 12 CSV (10 + 2)
+var relationalDB = {
+    loadedFilesCount: 0,
+    sourceMode: 'loading', // 'assets' | 'custom' | 'fallback'
+    masterRows: [],
+    mappingById: {},
+    klasterByKey: {},
+    babByKey: {},
+    unifiedList: [],
+    unifiedById: {}
+};
 
 // ==========================================================================
-// UTILITAS UMUM (CSV RFC-4180, TANGGAL, ROMAWI, RUPIAH, TERBILANG, HTML)
+// UTILITAS UMUM (RFC-4180 CSV, TANGGAL, ROMAWI, RUPIAH, TERBILANG, HTML)
 // ==========================================================================
 
 function getTodayISO() {
@@ -140,10 +172,8 @@ function formatRupiah(num) {
 function formatNumberID(num) {
     var n = Number(num);
     if (isNaN(n)) return '0';
-    if (Math.floor(n) === n) {
-        return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    }
-    return n.toFixed(1).replace('.', ',');
+    if (Math.floor(n) === n) return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return (Math.round(n * 100) / 100).toString().replace('.', ',');
 }
 
 function formatPercentID(num) {
@@ -185,12 +215,9 @@ function escapeHtmlWithBr(str) {
 
 function formatTanggalIndo(dateStr) {
     if (!dateStr) return '-';
-    var parts = dateStr.split('-');
+    var parts = String(dateStr).split('-');
     if (parts.length !== 3) return escapeHtml(dateStr);
-    var bulan = [
-        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-    ];
+    var bulan = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
     var mIdx = parseInt(parts[1], 10) - 1;
     var dNum = parseInt(parts[2], 10);
     if (isNaN(mIdx) || mIdx < 0 || mIdx > 11 || isNaN(dNum)) return escapeHtml(dateStr);
@@ -223,6 +250,47 @@ function parseRFC4180CSV(text) {
     return rows;
 }
 
+function csvToObjectList(csvText) {
+    var rows = parseRFC4180CSV(csvText);
+    if (!rows || rows.length < 2) return [];
+    var headers = rows[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
+    var out = [];
+    for (var i = 1; i < rows.length; i++) {
+        var r = rows[i];
+        if (!r || r.every(function (v) { return !String(v || '').trim(); })) continue;
+        var obj = {};
+        for (var c = 0; c < headers.length; c++) {
+            obj[headers[c]] = r[c] !== undefined ? String(r[c]).trim() : '';
+        }
+        out.push(obj);
+    }
+    return out;
+}
+
+function splitPipe(str) {
+    if (!str) return [];
+    return String(str).split('|').map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+function parseTemplateIndicators(rawStr) {
+    var items = splitPipe(rawStr);
+    var out = [];
+    for (var i = 0; i < items.length; i++) {
+        var p = items[i].split('::');
+        if (p.length >= 2) {
+            out.push({
+                indikator: (p[0] || '').trim(),
+                target: parseFloat(p[1]) || 100,
+                satuan: (p[2] || '%').trim(),
+                modeBanding: (p[3] || '').trim().toLowerCase() === 'lte' ? 'lte' : 'gte',
+                realisasi: 0,
+                keterangan: 'Lengkapi angka realisasi aktual'
+            });
+        }
+    }
+    return out;
+}
+
 function getIdentityData() {
     var logoSrc = customLogoDataUrl || 'Lambang_Bondowoso.jpg';
     return {
@@ -243,223 +311,162 @@ function logoImgHtml(cssClass, logoSrc) {
 }
 
 // ==========================================================================
-// KATALOG STANDAR AKREDITASI 2-ARAH (MUAT OTOMATIS DARI CSV ASSETS + FALLBACK)
+// MESIN PEMUAT & INDEKS RELASIONAL 12 FILE CSV (10 + 2)
 // ==========================================================================
 
-var FALLBACK_CATALOG_ENTRIES = [
+var FALLBACK_UNIFIED_CATALOG = [
     {
-        id_katalog: 'LAP-K1-19', bab: 'Bab I', standar: '1.6', kriteria: '1.6.2',
-        ep_kode: '1.6.2 (EP a, b, c)', kode_rdows: 'D, W',
-        klaster_ilp: 'klaster1', label_klaster: 'Klaster 1 — Manajemen', mode_laporan: 'kegiatan',
-        nama_laporan: 'Laporan Pelaksanaan Lokakarya Mini (Lokmin) Bulanan LP / Triwulanan LS',
-        ringkasan_standar: 'Komunikasi, koordinasi, dan integrasi upaya Puskesmas melalui Lokmin Bulanan (LP) dan Triwulanan (LS) untuk membahas capaian, hambatan, sinkronisasi RPK/dukungan sektor, rekomendasi, dan tindak lanjut perbaikan.',
-        modul_aktif: ['capaian', 'biaya', 'rtl', 'foto', 'udnf'],
+        id_katalog: 'LAP-034', bab: 'Bab II', standar: '2.6', kriteria: '2.6.3',
+        ep_kode: '2.6.3 (EP a-e) — Ibu & Balita', kode_rdows: 'R, D, W',
+        klaster_ilp: 'klaster2', label_klaster: 'Klaster 2 — Ibu, Anak & Remaja',
+        unit_tim: 'Bidan Koordinator & Bidan Desa', mode_laporan: 'kegiatan',
+        nama_laporan: 'Laporan Kegiatan Kesehatan Ibu & Balita (Kelas Ibu Hamil/Balita, ANC Terpadu, P4K & Penyeliaan)',
+        id_tool_utama: 'T20_UKM_ESENSIAL_PENG', id_tool_pendukung: ['T24_PPN_EPIDEMIOLOGI'],
+        regulasi_inti: 'PMK 21/2021; PMK 6/2024 (SPM); PMK 19/2024; KMK 165/2023',
+        regulasi_lengkap: 'PMK No. 21/2021 tentang Pelayanan Kesehatan Masa Sebelum Hamil, Hamil, Persalinan & Sesudah Melahirkan; PMK No. 6/2024 (SPM); PMK No. 19/2024 (ILP); KMK HK.01.07/MENKES/165/2023.',
+        kata_kunci_cari: 'kelas ibu hamil balita anc terpadu p4k buku kia kesga 2.6.3',
+        bab_ep_pendukung: 'Bab IV: 4.1.1 (Stunting), 4.2.1 (AKI/AKB); Bab V: 5.1.2 (INM ANC)',
+        jenis_relasi: 'Konvergensi Maternal-Anak',
+        klaster_pendukung_lp: ['Klaster 2 (Bidan/Gizi/Promkes)', 'Lintas Klaster (Lab/Dokter/Farmasi)'],
+        mitra_lintas_sektor_ls: ['Kepala Desa', 'TP PKK', 'Kader Posyandu', 'Suami/Keluarga'],
+        dampak_silang_akreditasi: 'Kelas Ibu Hamil/Balita, ANC K6/10T dan P4K langsung mendongkrak INM ANC, penurunan stunting & AKI/AKB.',
+        standar_ideal_operasional: 'Pelayanan Kesehatan Keluarga (Ibu & Balita) menjamin ANC terpadu K6 & 10T, Kelas Ibu Hamil/Balita min di 50% desa (4 pertemuan/angkatan + Pre/Post-Test), orientasi P4K, penyeliaan fasilitatif min 2x/tahun, serta tindak lanjut bumil Risti.',
+        tahapan_pelaksanaan_ideal: '1. Pemutakhiran kohort ibu/balita. 2. Pelaksanaan 4 pertemuan Kelas Ibu Hamil/Balita + Pre/Post-Test & P4K. 3. Analisis PWS KIA & temuan risiko. 4. Kunjungan rumah & rujukan Risti.',
+        pokok_pikiran_kunci: 'Mengukur cakupan ANC terpadu dan pelayanan balita standar minimal, dilengkapi Kelas Ibu Hamil/Balita, orientasi P4K, penyeliaan fasilitatif, analisis & RTL.',
+        modul_otomatis: ['capaian', 'evaluasi4d', 'lpls', 'smarttool', 'biaya', 'rtl', 'foto', 'notulensi', 'hadir', 'umpanbalik'],
+        tabel_utama_judul: 'Tabel 1. Rekapitulasi Pelaksanaan Kelas Ibu Hamil/Balita, Pre-Post Test & Skrining Risiko',
+        tabel_utama_kolom: ['No', 'Desa / Pertemuan & Tanggal', 'Hadir / Target', 'Skor Pre-Test -> Post-Test', 'Stiker P4K & Buku KIA (%)', 'Temuan Risiko (KEK/Anemia/TD)', 'Tindak Lanjut & Rujukan'],
+        tabel_sekunder_judul: 'Tabel 2. Capaian Indikator PWS KIA (ANC K6 & Balita Standar) per Desa',
+        tabel_sekunder_kolom: ['No', 'Nama Desa', 'Sasaran Bumil', 'ANC Terpadu K6 (%)', 'Sasaran Balita', 'Balita Standar Minimal (%)', 'RTL'],
+        panduan_evaluasi_4dimensi: 'Metode: demo gizi & senam hamil lebih efektif dari ceramah. Sasaran: libatkan suami pada sesi P4K. Waktu: hindari jam kerja/pasar. Tempat: Balai Desa nyaman.',
+        panduan_evaluasi_lpls: 'LP: Dokter (USG), Gizi (demo menu), Lab (Hb/Triple Eliminasi). LS: Kades, TP PKK, Kader Posyandu.',
+        cara_isi_dan_hitung: '1. % Kehadiran = (Hadir / Target) x 100%. 2. Kenaikan Pengetahuan = Rata2 Post-Test - Pre-Test. 3. 100% temuan KEK/Anemia wajib ditindaklanjuti.',
+        alur_pelaporan_dan_tanggungjawab: 'Bidan Desa/Bidkor -> Verifikasi PJ Klaster 2 -> Lokmin Bulanan -> Pengesahan Kepala Puskesmas -> Kohort KIA & Dinkes.',
         bukti_d_wajib: [
-            'Undangan, Daftar Hadir, Notulensi & Foto kegiatan (UDNF lengkap)',
-            'Materi paparan capaian kinerja, masalah & hambatan pelaksanaan',
-            'Matriks rekomendasi kesepakatan RPK/dukungan LS & evaluasi TL Lokmin sebelumnya'
+            'Capaian & analisis indikator ANC terpadu dan pelayanan balita standar minimal',
+            'Bukti pelaksanaan Kelas Ibu Hamil/Balita (4 pertemuan, Pre/Post-Test, P4K, foto)',
+            'Bukti penyeliaan fasilitatif min 2x/tahun, RTL terintegrasi RPK & pelaporan ke Kapus/Dinkes'
         ],
-        template_tabel_judul: 'Tabel Pembahasan Permasalahan, Kesepakatan Dukungan LP/LS & Tindak Lanjut Lokmin',
-        template_tabel_kolom: ['No', 'Klaster / Sektor Terkait', 'Permasalahan & Hambatan Dibahas', 'Rekomendasi / Dukungan Disepakati', 'Penanggung Jawab', 'Target Waktu', 'Status TL Lokmin Lalu'],
-        cara_isi_dan_hitung: '1. Evaluasi status TL Lokmin lalu (% Terlaksana = Selesai / Total Kesepakatan x 100%). 2. Rumuskan jadwal RPK bulan berikutnya (LP) atau dukungan sektor 3 bulan ke depan (LS). 3. Wajib lampirkan UDNF lengkap.',
-        alur_pelaporan: 'Sekretariat Lokmin -> Verifikasi Kasubbag TU -> Pengesahan Kepala Puskesmas -> Distribusi Notulensi ke LP/LS & Tembusan Camat/Dinkes.',
-        pertanggungjawaban: 'Penyusun: Sekretaris Lokmin / Klaster 1; Verifikator: Kasubbag TU; Pengesah: Kepala Puskesmas; Arsip: Bundel Lokmin.',
-        kata_kunci_cari: 'lokmin lokakarya mini bulanan triwulanan lintas program sektor 1.6.2'
+        telusur_w_o_s: 'W: Berapa % desa punya Kelas Bumil? Kapan penyeliaan fasilitatif terakhir dilakukan?',
+        jebakan_surveior: 'Tidak ada bukti penyeliaan fasilitatif (min 2x/thn); Kelas Bumil hanya 1 kali pertemuan tanpa Pre/Post-Test.',
+        template_indikator_capaian: 'Cakupan Pelayanan Antenatal Terpadu (K6 & 10T)::100::%::gte|Tingkat Kehadiran Peserta Kelas Ibu Hamil::90::%::gte|Persentase Peserta Post-Test >= 80::85::%::gte',
+        template_rtl_fokus: 'Pelacakan bumil mangkir bersama kader, pelibatan suami pada sesi P4K, & PMT lokal bagi bumil KEK.'
     },
     {
-        id_katalog: 'LAP-K2-07', bab: 'Bab II', standar: '2.6', kriteria: '2.6.3',
-        ep_kode: '2.6.3 (EP a, b, c, d, e)', kode_rdows: 'R, D, W',
-        klaster_ilp: 'klaster2', label_klaster: 'Klaster 2 — Ibu, Anak & Remaja', mode_laporan: 'kegiatan',
-        nama_laporan: 'Laporan Pelaksanaan Kegiatan Kesehatan Keluarga (Kelas Ibu Hamil/Balita, PKPR, Catin, KB)',
-        ringkasan_standar: 'Pelaksanaan & capaian 6 indikator utama Kesga (ANC terpadu, Balita standar minimal, Penjaringan anak sekolah/remaja PKPR, Skrining Catin, KB/PUS, Lansia) beserta kegiatan promotif-preventif (Kelas Bumil/Balita, P4K).',
-        modul_aktif: ['capaian', 'biaya', 'rtl', 'foto', 'udnf'],
-        bukti_d_wajib: [
-            'Rekap capaian indikator utama Kesga beserta analisisnya',
-            'Bukti kegiatan promotif-preventif (UDNF Kelas Bumil/Balita, pre/post-test, foto)',
-            'Rekap pemantauan periodik, RTL/TL terintegrasi RPK & bukti pelaporan ke Kapus/Dinkes'
-        ],
-        template_tabel_judul: 'Tabel Rekapitulasi Pelaksanaan & Capaian Indikator Kesehatan Keluarga (Klaster 2)',
-        template_tabel_kolom: ['No', 'Komponen / Desa / Sekolah', 'Target Sasaran', 'Realisasi Layanan', 'Capaian (%)', 'Temuan Risiko / Pre-Post', 'Tindak Lanjut & Rujukan'],
-        cara_isi_dan_hitung: '1. Hitung % Capaian = (Realisasi Sesuai Standar / Total Sasaran) x 100%. 2. Untuk Kelas Bumil: hitung % kehadiran peserta & kenaikan skor Pre-Test ke Post-Test. 3. Pastikan sasaran Risti tercatat rencana kunjungan rumah/rujukannya.',
-        alur_pelaporan: 'Bidan Desa / Koordinator KIA -> Verifikasi PJ Klaster 2 -> Paparan Lokmin Bulanan -> Pengesahan Kepala Puskesmas -> Laporan Dinkes & Kohort.',
-        pertanggungjawaban: 'Penyusun: Bidan Koordinator / Bidan Desa; Verifikator: PJ Klaster 2; Pengesah: Kepala Puskesmas; Arsip: Map KIA/Kesga Klaster 2.',
-        kata_kunci_cari: 'kesga kelas ibu hamil balita anc k6 pkpr remaja catin kb 2.6.3'
-    },
-    {
-        id_katalog: 'LAP-CKG-01', bab: 'Bab II', standar: '2.5 (CKG)', kriteria: '2.5.1-2.5.2 (Pengganti PIS-PK)',
+        id_katalog: 'LAP-030', bab: 'Bab II', standar: '2.5 (CKG)', kriteria: '2.5.1-2.5.2 (Pengganti PIS-PK)',
         ep_kode: '2.5.1 (EP b-f); 2.5.2 (EP a-f) — Transformasi CKG', kode_rdows: 'D, W',
-        klaster_ilp: 'klaster3', label_klaster: 'Klaster 3 — Usia Dewasa & Lansia', mode_laporan: 'program',
-        nama_laporan: 'Laporan Pelaksanaan Program Cek Kesehatan Gratis (CKG) & Intervensi Lanjut Terintegrasi Wilayah',
-        ringkasan_standar: 'TRANSFORMASI KEBIJAKAN: Program PIS-PK telah dihapus dan digantikan Program Cek Kesehatan Gratis (CKG) berbasis siklus hidup ILP (Bayi Baru Lahir, Balita/Prasekolah, Usia Sekolah/Remaja, Dewasa, Lansia). Melaporkan cakupan skrining CKG (ASIK/SatuSehat), pemetaan faktor risiko desa, intervensi lanjut lintas klaster/UKP, dan evaluasi perbaikan.',
-        modul_aktif: ['capaian', 'biaya', 'rtl', 'foto', 'udnf'],
+        klaster_ilp: 'klaster3', label_klaster: 'Klaster 3 — Usia Dewasa & Lansia',
+        unit_tim: 'Koordinator Program CKG & Lintas Klaster', mode_laporan: 'program',
+        nama_laporan: 'Laporan Program Cek Kesehatan Gratis (CKG — Pengganti PIS-PK), Pemetaan Risiko & Intervensi Lanjut',
+        id_tool_utama: 'T19_CKG_WILAYAH', id_tool_pendukung: ['T24_PPN_EPIDEMIOLOGI', 'T06_SIP_AUDIT'],
+        regulasi_inti: 'UU 17/2023; PMK 19/2024 (ILP); Juknis CKG Kemenkes; KMK 165/2023',
+        regulasi_lengkap: 'UU No. 17/2023 tentang Kesehatan; PP No. 28/2024; PMK No. 19/2024 tentang Penyelenggaraan Puskesmas (ILP); KMK Petunjuk Teknis Pemeriksaan Kesehatan Gratis (CKG); KMK HK.01.07/MENKES/165/2023.',
+        kata_kunci_cari: 'ckg cek kesehatan gratis pengganti pis-pk pispk skrining siklus hidup asik 2.5.1 2.5.2',
+        bab_ep_pendukung: 'Bab I: 1.1.1, 1.2.4, 1.3.6; Bab II: 2.1.1, 2.5.3; Bab IV: 4.1-4.5',
+        jenis_relasi: 'Transformasi Nasional CKG (Pengganti PIS-PK)',
+        klaster_pendukung_lp: ['Klaster 2', 'Klaster 4', 'Lintas Klaster (UKP/Lab/Farmasi)', 'Pustu'],
+        mitra_lintas_sektor_ls: ['Camat', 'Kepala Desa', 'Kader Posyandu', 'Sekolah', 'Tempat Kerja', 'Dinkes'],
+        dampak_silang_akreditasi: 'CKG menggantikan PIS-PK sebagai mesin deteksi dini 5 siklus hidup (ASIK) yang memicu intervensi lanjut UKM & UKP.',
+        standar_ideal_operasional: 'Program PIS-PK telah dihapus dan digantikan Program Cek Kesehatan Gratis (CKG) berbasis 5 siklus hidup ILP. Puskesmas melakukan skrining CKG, entri 100% di ASIK/SatuSehat, memetakan risiko per desa, membahas di Lokmin LP/LS, dan menindaklanjuti sasaran berisiko di UKP/UKM.',
+        tahapan_pelaksanaan_ideal: '1. Pendataan sasaran 5 siklus hidup. 2. Skrining CKG dalam/luar gedung & entri ASIK. 3. Pemetaan risiko desa & pembahasan Lokmin LP/LS. 4. Intervensi lanjut lintas klaster/UKP & evaluasi.',
+        pokok_pikiran_kunci: 'Transformasi Standar 2.5: PIS-PK digantikan CKG berbasis siklus hidup dengan pemetaan risiko wilayah dan intervensi lanjut terintegrasi UKM/UKP.',
+        modul_otomatis: ['capaian', 'evaluasi4d', 'lpls', 'smarttool', 'biaya', 'rtl', 'foto', 'notulensi', 'hadir', 'umpanbalik'],
+        tabel_utama_judul: 'Tabel 1. Rekapitulasi Capaian Skrining Cek Kesehatan Gratis (CKG) per Siklus Hidup & Intervensi Lanjut',
+        tabel_utama_kolom: ['No', 'Kelompok Siklus Hidup / Desa', 'Target Sasaran CKG', 'Realisasi Diperiksa CKG', 'Cakupan (%)', 'Temuan Risiko Dominan', 'Intervensi Lanjut (Klaster/UKP)', 'Status ASIK'],
+        tabel_sekunder_judul: 'Tabel 2. Pemetaan Masalah Kesehatan Hasil CKG per Desa & Dukungan Lintas Sektor',
+        tabel_sekunder_kolom: ['No', 'Nama Desa', 'Cakupan CKG (%)', 'Risiko HT/DM/Obesitas (%)', 'Risiko Anemia/Stunting/TB (%)', 'Intervensi Lanjut Wilayah', 'Evaluasi'],
+        panduan_evaluasi_4dimensi: 'Metode: buka loket bantu daftar manual-ke-ASIK bagi warga tanpa ponsel pintar. Sasaran: akselerasi usia dewasa laki-laki. Waktu: jadwal jemput bola sore/akhir pekan.',
+        panduan_evaluasi_lpls: 'LP: Klaster 2-4, Lab (stik), UKP (Pandu PTM). LS: Camat/Kades (mobilisasi warga), Kader Pustu, Sekolah.',
+        cara_isi_dan_hitung: 'Gunakan Smart Tool T19_CKG_WILAYAH: Cakupan CKG (%) = (Diperiksa / Target) x 100%; % Intervensi Lanjut = (Ditindaklanjuti / Total Berisiko) x 100%.',
+        alur_pelaporan_dan_tanggungjawab: 'Tim CKG -> Koordinator CKG -> Lokmin LP/LS -> Kepala Puskesmas -> Dinkes & ASIK/SatuSehat.',
         bukti_d_wajib: [
-            'Rekap capaian skrining CKG per kelompok siklus hidup & desa (ekspor ASIK/SatuSehat)',
-            'Pemetaan masalah & faktor risiko hasil CKG tingkat wilayah/desa',
-            'Rencana & bukti intervensi lanjut terintegrasi lintas klaster/UKP/LS (UDNF Lokmin)',
-            'Evaluasi tindak lanjut sasaran berisiko & foto dokumentasi layanan CKG'
+            'Rekap capaian skrining CKG per kelompok siklus hidup & desa (ASIK/SatuSehat)',
+            'Peta masalah & faktor risiko hasil CKG tingkat desa/wilayah',
+            'UDNF pembahasan rencana intervensi lanjut CKG di Lokmin LP/LS',
+            'Bukti pelaksanaan intervensi lanjut UKM/UKP/Kunjungan Rumah & update ASIK'
         ],
-        template_tabel_judul: 'Tabel Capaian Skrining Cek Kesehatan Gratis (CKG) per Siklus Hidup/Desa & Intervensi Lanjut',
-        template_tabel_kolom: ['No', 'Desa / Kelompok Siklus Hidup', 'Target Sasaran CKG', 'Realisasi Diperiksa CKG', 'Cakupan (%)', 'Temuan Risiko Utama', 'Intervensi Lanjut (Klaster/UKP)', 'Status ASIK'],
-        cara_isi_dan_hitung: '1. PIS-PK tidak digunakan lagi; gunakan rekap ASIK/SatuSehat CKG. 2. Cakupan CKG (%) = (Jumlah Diperiksa CKG / Sasaran Siklus Hidup) x 100%. 3. % Intervensi Lanjut = (Sasaran Berisiko Ditindaklanjuti / Total Temuan Berisiko) x 100%.',
-        alur_pelaporan: 'Tim Pelaksana CKG (Klaster 2, 3, 4 & Lab) -> Kompilasi PJ CKG -> Koordinasi UKP/Jaringan -> Paparan Lokmin -> Laporan Kepala Puskesmas & Dinkes/ASIK.',
-        pertanggungjawaban: 'Penyusun: Koordinator CKG & PJ Klaster; Verifikator: Ketua Tim Mutu; Pengesah: Kepala Puskesmas; Arsip: Bundel Program CKG & ILP.',
-        kata_kunci_cari: 'ckg cek kesehatan gratis pengganti pis-pk pispk skrining siklus hidup asik satusehat 2.5.1 2.5.2'
+        telusur_w_o_s: 'W: Bagaimana pemetaan risiko wilayah pasca penggantian PIS-PK menjadi CKG & bagaimana rujukan intervensi lanjutnya ke UKP?',
+        jebakan_surveior: 'Masih memakai data IKS PIS-PK lama tanpa transisi CKG; skrining CKG berhenti di angka pemeriksaan tanpa intervensi lanjut.',
+        template_indikator_capaian: 'Cakupan Total Skrining CKG Lintas 5 Siklus Hidup::80::%::gte|Entri Data CKG Valid di ASIK/SatuSehat::100::%::gte|Persentase Sasaran Berisiko CKG Mendapat Intervensi Lanjut::90::%::gte',
+        template_rtl_fokus: 'CKG jemput bola akhir pekan/tempat kerja, loket bantu pendaftaran ASIK, & daftar by-name kunjungan rumah kader Pustu.'
     },
     {
-        id_katalog: 'LAP-PPN-04', bab: 'Bab IV', standar: '4.4', kriteria: '4.4.1',
-        ep_kode: '4.4.1 (EP a, d, e, f, g, h)', kode_rdows: 'R, D, O, W',
-        klaster_ilp: 'klaster4', label_klaster: 'Klaster 4 — P2M & Kesling', mode_laporan: 'program',
-        nama_laporan: 'Laporan Program Prioritas Nasional: Penanggulangan Tuberkulosis (TBC SO/RO, IK & TPT)',
-        ringkasan_standar: 'Penemuan kasus aktif/pasif & Investigasi Kontak (IK), diagnosis TCM/mikroskopis, tata laksana pengobatan TBC SO/RO, pemberian TPT, PMO, logistik OAT/non-OAT, pelibatan PPM/jejaring, analisis & pelaporan SITB.',
-        modul_aktif: ['capaian', 'biaya', 'rtl', 'foto', 'udnf'],
-        bukti_d_wajib: [
-            'Capaian & analisis indikator TBC (Terduga, TC, SR, IK, TPT)',
-            'Rekap ketersediaan & pengelolaan logistik OAT dan non-OAT',
-            'Bukti tata laksana SO/RO, edukasi/PMO & kegiatan IK/TPT (UDNF & Foto)',
-            'Bukti monev/RTL serta pelaporan ke Kepala Puskesmas, Dinkes & SITB'
-        ],
-        template_tabel_judul: 'Tabel Capaian Indikator Penanggulangan TBC (SPM Terduga, Treatment Coverage, SR, IK & TPT)',
-        template_tabel_kolom: ['No', 'Indikator Kinerja TBC', 'Target', 'Realisasi', 'Capaian (%)', 'Status Logistik OAT/TCM & PMO', 'Analisis Kesenjangan & RTL'],
-        cara_isi_dan_hitung: '1. SPM Terduga = (Diperiksa Standar / Target Terduga) x 100%. 2. Treatment Coverage (TC) = (Kasus Diobati / Estimasi) x 100%. 3. Success Rate (SR) = ((Sembuh + Lengkap) / Total Kohort) x 100% (Target >= 90%).',
-        alur_pelaporan: 'Koordinator TB & Tim DOTS -> Verifikasi PJ Klaster 4 -> Lokmin LP/LS -> Pengesahan Kepala Puskesmas -> Dinkes & SITB.',
-        pertanggungjawaban: 'Penyusun: Koordinator Program TB (Tim DOTS); Verifikator: PJ Klaster 4; Pengesah: Kepala Puskesmas; Arsip: Bundel PPN TBC.',
-        kata_kunci_cari: 'tb tbc tuberkulosis dots sitb tcm oat tpt investigasi kontak pmo 4.4.1'
-    },
-    {
-        id_katalog: 'LAP-LK-06', bab: 'Bab III', standar: '3.9', kriteria: '3.9.1',
-        ep_kode: '3.9.1 (EP b, c, d, e)', kode_rdows: 'R, D, O, W',
-        klaster_ilp: 'lintas', label_klaster: 'Lintas Klaster — UKP, Lab, Farmasi & RME', mode_laporan: 'program',
-        nama_laporan: 'Laporan Penyelenggaraan Laboratorium, Pemantapan Mutu (PMI/PME) & Waktu Lapor Hasil',
-        ringkasan_standar: 'Evaluasi 9 aspek pelayanan laboratorium, ketersediaan/pelabelan reagensia esensial, pelaksanaan Pemantapan Mutu Internal (PMI) & Eksternal (PME) beserta perbaikan penyimpangan, serta evaluasi ketepatan waktu lapor hasil (TAT) & nilai kritis.',
-        modul_aktif: ['capaian', 'biaya', 'rtl', 'foto', 'udnf'],
-        bukti_d_wajib: [
-            'Kartu stok & evaluasi ketersediaan/pelabelan/suhu reagensia esensial',
-            'Rekaman PMI harian & Sertifikat/Hasil PME eksternal',
-            'Bukti perbaikan penyimpangan PMI/PME & rekap TAT/nilai kritis'
-        ],
-        template_tabel_judul: 'Tabel Evaluasi PMI/PME Laboratorium, Ketersediaan Reagen & Ketepatan Waktu Lapor (TAT)',
-        template_tabel_kolom: ['No', 'Jenis Pemeriksaan / Parameter', 'Volume', 'Status Reagen', 'Hasil PMI / PME', 'Waktu Tunggu vs Target', 'Pelaporan Nilai Kritis & TL'],
-        cara_isi_dan_hitung: '1. % Ketepatan TAT = (Hasil Selesai <= Standar Waktu / Total Pemeriksaan) x 100%. 2. Evaluasi grafik Levey-Jennings/Westgard pada PMI dan Z-Score PME. 3. 100% nilai kritis wajib dilaporkan dengan TBAK.',
-        alur_pelaporan: 'Koordinator Laboratorium (ATLM) -> Verifikasi PJ Lintas Klaster & Tim Mutu -> Pengesahan Kepala Puskesmas -> BBLK/Dinkes.',
-        pertanggungjawaban: 'Penyusun: Koordinator Laboratorium; Verifikator: PJ Lintas Klaster; Pengesah: Kepala Puskesmas; Arsip: Unit Laboratorium.',
-        kata_kunci_cari: 'laboratorium lab reagen pmi pme nilai kritis tat 3.9.1'
-    },
-    {
-        id_katalog: 'LAP-MT-01', bab: 'Bab V', standar: '5.1', kriteria: '5.1.1-5.1.4',
+        id_katalog: 'LAP-057', bab: 'Bab V', standar: '5.1', kriteria: '5.1.1-5.1.4',
         ep_kode: '5.1.1 (EP b-d); 5.1.2 (EP b-c); 5.1.3 (EP a-e); 5.1.4 (EP a-d)', kode_rdows: 'R, D, O, W',
-        klaster_ilp: 'mutu', label_klaster: 'Tim Mutu — PMP, PPI, K3, MFK, KP, MR', mode_laporan: 'program',
-        nama_laporan: 'Laporan Pengukuran, Validasi, Analisis & PDSA Indikator Mutu (INM, IMPP, IMPEL)',
-        ringkasan_standar: 'Implementasi program peningkatan mutu, pengukuran & validasi data INM/IMPP/IMPEL, analisis statistik (tren, target, perbandingan), uji coba siklus PDSA, sosialisasi LP/LS, serta pelaporan berkala ke Kapus & Dinkes.',
-        modul_aktif: ['capaian', 'rtl', 'udnf'],
+        klaster_ilp: 'klaster1', label_klaster: 'Klaster 1 — Manajemen (Tim Mutu)',
+        unit_tim: 'Ketua Tim Mutu & PIC Indikator Unit', mode_laporan: 'program',
+        nama_laporan: 'Laporan Pengukuran, Validasi Data, Analisis & PDSA Indikator Mutu (INM, IMPP & IMPEL)',
+        id_tool_utama: 'T25_INM_IMPP_IMPEL', id_tool_pendukung: ['T02_SKM_IKM', 'T17_PKP_AUDIT_RTM_TPCB'],
+        regulasi_inti: 'PMK 30/2022 (INM); PMK 34/2022; Pedoman TKM Kemenkes; KMK 165/2023',
+        regulasi_lengkap: 'PMK No. 30/2022 tentang Indikator Nasional Mutu; PMK No. 34/2022 tentang Akreditasi; Pedoman Tata Kelola Mutu Puskesmas; KMK HK.01.07/MENKES/165/2023.',
+        kata_kunci_cari: 'mutu inm impp impel validasi data pdsa 5.1.1 5.1.2 5.1.3 5.1.4',
+        bab_ep_pendukung: 'Bab I: 1.1.2, 1.6.3 (RTM); Bab IV: 4.2.1, 4.4.1; Bab V: 5.3.1, 5.3.5, 5.5.3',
+        jenis_relasi: 'Kendali Mutu Menyeluruh',
+        klaster_pendukung_lp: ['Tim Mutu', 'PIC Data Seluruh Klaster 1-5'],
+        mitra_lintas_sektor_ls: ['Dinas Kesehatan', 'Kemenkes (Portal Mutu Fasyankes)', 'LP & LS'],
+        dampak_silang_akreditasi: 'Pengukuran, validasi (>=90%) & PDSA pada INM, IMPP & IMPEL membuktikan perbaikan mutu berkesinambungan.',
+        standar_ideal_operasional: 'Pengukuran bulanan 6 INM, IMPP & IMPEL sesuai profil, validasi data pada 5 kondisi wajib (sahih >=90%), analisis 4 perbandingan, uji coba PDSA, sosialisasi LP/LS & laporan berkala.',
+        tahapan_pelaksanaan_ideal: '1. Pengumpulan data PIC unit (tgl 1-3). 2. Validasi data (tgl 4-5) & unggah Portal INM (maks tgl 10). 3. Analisis tren & target. 4. Uji coba PDSA & replikasi. 5. Sosialisasi LP/LS & laporan Dinkes.',
+        pokok_pikiran_kunci: 'Siklus utuh INM, IMPP, IMPEL, validasi data >=90%, analisis statistik, uji coba PDSA dan komunikasi keberhasilan ke LP/LS.',
+        modul_otomatis: ['capaian', 'evaluasi4d', 'lpls', 'smarttool', 'rtl', 'notulensi', 'hadir', 'umpanbalik'],
+        tabel_utama_judul: 'Tabel 1. Rekapitulasi Capaian, Validasi Data & Status PDSA Indikator Mutu (INM, IMPP & IMPEL)',
+        tabel_utama_kolom: ['No', 'Kategori & Nama Indikator', 'Target (%)', 'Numerator / Denominator', 'Capaian (%)', 'Hasil Validasi (%)', 'Analisis & Status PDSA'],
+        tabel_sekunder_judul: 'Tabel 2. Dokumentasi Siklus Uji Coba Perbaikan (PDSA) dan Replikasi Keberhasilan',
+        tabel_sekunder_kolom: ['No', 'Indikator Fokus PDSA', 'Plan', 'Do', 'Study (Sebelum vs Sesudah)', 'Act & Sosialisasi LP/LS'],
+        panduan_evaluasi_4dimensi: 'Metode: gunakan run chart tren bulanan. Sasaran: seluruh 6 INM + IMPP + unit IMPEL. Waktu: unggah maks tgl 10 tiap bulan.',
+        panduan_evaluasi_lpls: 'LP: Seluruh PIC Data Klaster 1-5. LS: Dinkes (verifikasi INM) & Publik (informasi kinerja).',
+        cara_isi_dan_hitung: 'Gunakan Smart Tool T25_INM_IMPP_IMPEL: Capaian (%) = (Num/Den) x 100%; Validasi (%) = (Cocok/Sampel) x 100% (>=90% Sahih).',
+        alur_pelaporan_dan_tanggungjawab: 'PIC Unit -> Validasi Tim Mutu -> Portal Mutu Kemenkes (<= Tgl 10) -> RTM -> Kepala Puskesmas -> Dinkes.',
         bukti_d_wajib: [
-            'Rekap pengukuran bulanan INM, IMPP & IMPEL sesuai profil indikator',
-            'Formulir & hasil validasi data indikator mutu',
-            'Analisis data & bukti siklus uji coba PDSA beserta evaluasinya',
-            'Bukti sosialisasi ke LP/LS & pelaporan ke Kapus, Dinkes & Portal Mutu'
+            'Rekap pengukuran bulanan 6 INM, IMPP & IMPEL sesuai profil indikator',
+            'Formulir & hasil validasi data indikator mutu (kesesuaian >= 90%)',
+            'Analisis data 4 perbandingan & bukti uji coba PDSA + sosialisasi LP/LS',
+            'Bukti unggah Portal Mutu Fasyankes & pelaporan ke Kapus serta Dinkes'
         ],
-        template_tabel_judul: 'Tabel Capaian, Validasi Data, Analisis Tren & Siklus PDSA Indikator Mutu (INM/IMPP/IMPEL)',
-        template_tabel_kolom: ['No', 'Nama Indikator (INM/IMPP/IMPEL)', 'Target (%)', 'Numerator / Denominator', 'Capaian (%)', 'Hasil Validasi (%)', 'Analisis & Siklus PDSA'],
-        cara_isi_dan_hitung: '1. Capaian (%) = (Numerator / Denominator) x 100%. 2. Kesesuaian Validasi (%) = (Data Cocok / Total Sampel Validasi) x 100% (Sahih >= 90%). 3. Setiap indikator < target wajib diuraikan uji coba PDSA-nya.',
-        alur_pelaporan: 'PIC Data Unit (tgl 3) -> Validasi Tim Mutu (tgl 5) -> Portal Mutu Fasyankes (maks tgl 10) -> Laporan Kapus, RTM & Dinkes.',
-        pertanggungjawaban: 'Penyusun: Koordinator Mutu; Verifikator: Ketua Tim Mutu; Pengesah: Kepala Puskesmas; Arsip: Sekretariat Tim Mutu.',
-        kata_kunci_cari: 'mutu inm impp impel validasi data pdsa 5.1.1 5.1.2 5.1.3 5.1.4'
+        telusur_w_o_s: 'O: Portal Mutu Fasyankes & papan publikasi mutu. W: Kapan validasi wajib dilakukan & bagaimana bukti PDSA?',
+        jebakan_surveior: 'Data INM diunggah tanpa formulir validasi; indikator belum target tidak ada uji coba PDSA dan sosialisasi LP/LS.',
+        template_indikator_capaian: 'Ketepatan Unggah 6 INM ke Portal Kemenkes (<= Tgl 10)::100::%::gte|Kesahihan Validasi Data Indikator Mutu (>= 90%)::90::%::gte|Persentase Indikator Mutu Mencapai Target::90::%::gte',
+        template_rtl_fokus: 'Validasi definisi operasional, uji coba PDSA terfokus 1 bulan pada indikator di bawah target, & standardisasi SOP.'
     },
     {
-        id_katalog: 'LAP-K1-15', bab: 'Bab I', standar: '1.4', kriteria: '1.4.4-1.4.5',
-        ep_kode: '1.4.4 (EP a, b, c, d); 1.4.5 (EP a, b, c)', kode_rdows: 'D, O, W, S',
-        klaster_ilp: 'mutu', label_klaster: 'Tim Mutu — PMP, PPI, K3, MFK, KP, MR', mode_laporan: 'khusus',
-        nama_laporan: 'Laporan Simulasi & Debriefing Manajemen Bencana (HVA) serta Pengamanan Kebakaran (APAR)',
-        ringkasan_standar: 'Identifikasi risiko bencana (HVA), inspeksi & uji berkala APAR/alarm/jalur evakuasi, simulasi tahunan kedaruratan bencana & kebakaran, dokumentasi debriefing, serta rencana perbaikan sistem kesiapsiagaan.',
-        modul_aktif: ['capaian', 'biaya', 'rtl', 'foto', 'udnf'],
+        id_katalog: 'LAP-016', bab: 'Bab I', standar: '1.4', kriteria: '1.4.4-1.4.5',
+        ep_kode: '1.4.4 (EP a-d); 1.4.5 (EP a-c)', kode_rdows: 'D, O, W, S',
+        klaster_ilp: 'klaster1', label_klaster: 'Klaster 1 — Manajemen (Tim Mutu/MFK)',
+        unit_tim: 'Koordinator MFK & Tim Tanggap Darurat', mode_laporan: 'khusus',
+        nama_laporan: 'Laporan Kajian HVA Bencana, Inspeksi APAR, Simulasi Kedaruratan/Kebakaran & Debriefing',
+        id_tool_utama: 'T15_HVA_APAR', id_tool_pendukung: ['T13_MFK_INSPEKSI'],
+        regulasi_inti: 'UU 24/2007; PMK 75/2019; Permenaker 04/1980 (APAR); KMK 165/2023',
+        regulasi_lengkap: 'UU No. 24/2007 tentang Penanggulangan Bencana; PMK No. 75/2019 tentang Krisis Kesehatan; Permenakertrans No. 04/1980 (APAR); PP No. 28/2024 (KTR); KMK HK.01.07/MENKES/165/2023.',
+        kata_kunci_cari: 'hva bencana simulasi debriefing kebakaran apar jalur evakuasi 1.4.4 1.4.5',
+        bab_ep_pendukung: 'Bab IV: 4.5.1 (KTR); Bab V: 5.2.1 (Risiko Kedaruratan)',
+        jenis_relasi: 'Kesiapsiagaan Bencana & KTR',
+        klaster_pendukung_lp: ['Seluruh Pegawai', 'Tim Kedaruratan', 'Tim Mutu'],
+        mitra_lintas_sektor_ls: ['BPBD', 'Damkar', 'Kecamatan', 'Polsek/Koramil'],
+        dampak_silang_akreditasi: 'Kajian HVA, inspeksi APAR, simulasi + debriefing & larangan merokok melindungi seluruh penghuni faskes.',
+        standar_ideal_operasional: 'Strategi bencana berdasar HVA, pemeliharaan proteksi kebakaran aktif/pasif, kepatuhan larangan merokok, simulasi tahunan bencana & kebakaran, debriefing terdokumentasi bersama observer, & perbaikan sistem.',
+        tahapan_pelaksanaan_ideal: '1. Update HVA. 2. Inspeksi APAR/alarm/jalur evakuasi. 3. Simulasi tahunan helm darurat. 4. Debriefing peserta & observer. 5. Perbaikan pasca debriefing.',
+        pokok_pikiran_kunci: 'Kajian HVA sesuai geografis, inspeksi proteksi kebakaran, simulasi tahunan wajib debriefing, & larangan merokok.',
+        modul_otomatis: ['capaian', 'evaluasi4d', 'lpls', 'smarttool', 'biaya', 'rtl', 'foto', 'notulensi', 'hadir', 'umpanbalik'],
+        tabel_utama_judul: 'Tabel 1. Evaluasi Tahapan Simulasi Bencana/Kebakaran & Hasil Debriefing',
+        tabel_utama_kolom: ['No', 'Tahapan Simulasi / Peran', 'Target Standar', 'Hasil Aktual', 'Kesesuaian', 'Catatan Debriefing', 'Rencana Perbaikan'],
+        tabel_sekunder_judul: 'Tabel 2. Hasil Inspeksi Proteksi Kebakaran (APAR, Alarm, Jalur Evakuasi) & KTR',
+        tabel_sekunder_kolom: ['No', 'Kode / Lokasi APAR', 'Jenis & Kapasitas', 'Masa Berlaku & Tekanan', 'Jalur Evakuasi', 'Kepatuhan KTR', 'Tindak Lanjut'],
+        panduan_evaluasi_4dimensi: 'Metode: simulasi skenario nyata + observer independen. Sasaran: >=90% pegawai ikut. Waktu: tahunan & inspeksi APAR bulanan.',
+        panduan_evaluasi_lpls: 'LP: Tim helm darurat lintas klaster. LS: Damkar, BPBD, Kecamatan sebagai instruktur/observer.',
+        cara_isi_dan_hitung: 'Gunakan Smart Tool T15_HVA_APAR: Skor HVA (%) otomatis terurut + % Kelaikan APAR + waktu evakuasi <= 5 menit.',
+        alur_pelaporan_dan_tanggungjawab: 'Tim Tanggap Darurat & PJ MFK -> Ketua Tim Mutu -> Kepala Puskesmas -> Revisi SOP & RTM.',
         bukti_d_wajib: [
-            'Dokumen identifikasi risiko bencana (HVA) sesuai geografis',
-            'Hasil inspeksi & pengujian APAR, alarm, detektor & jalur evakuasi',
-            'Laporan simulasi tahunan bencana & kebakaran lengkap (UDNF & Foto)',
-            'Dokumentasi hasil debriefing & bukti perbaikan rencana kedaruratan'
+            'Dokumen identifikasi risiko bencana internal & eksternal (HVA)',
+            'Hasil inspeksi & pemeliharaan APAR, alarm, detektor & jalur evakuasi',
+            'Laporan simulasi tahunan (UDNF, foto) + dokumentasi hasil Debriefing',
+            'Bukti perbaikan manajemen kedaruratan/kebakaran & pantauan larangan merokok'
         ],
-        template_tabel_judul: 'Tabel Evaluasi Simulasi Bencana/Kebakaran, Inspeksi APAR & Catatan Debriefing',
-        template_tabel_kolom: ['No', 'Tahapan Simulasi / Komponen Proteksi', 'Target Standar', 'Hasil Aktual', 'Kesesuaian', 'Masukan Debriefing', 'Rencana Perbaikan'],
-        cara_isi_dan_hitung: '1. Skor HVA (%) = (Probabilitas/3) x ((Dampak+Kesiapsiagaan)/18) x 100%. 2. % Kelaikan APAR = (APAR Normal / Total APAR) x 100%. 3. Catat waktu evakuasi total ke titik kumpul dan seluruh evaluasi debriefing.',
-        alur_pelaporan: 'Tim Tanggap Darurat / Koordinator MFK -> Verifikasi Ketua Tim Mutu -> Pengesahan Kepala Puskesmas -> Revisi SOP Kedaruratan.',
-        pertanggungjawaban: 'Penyusun: Koordinator MFK & Tim Kedaruratan; Verifikator: Ketua Tim Mutu; Pengesah: Kepala Puskesmas; Arsip: Map MFK.',
-        kata_kunci_cari: 'bencana hva simulasi debriefing kebakaran apar jalur evakuasi 1.4.4 1.4.5'
-    },
-    {
-        id_katalog: 'LAP-K1-20', bab: 'Bab I', standar: '1.7', kriteria: '1.7.1',
-        ep_kode: '1.7.1 (EP c, d, e, f, g, h)', kode_rdows: 'D, W',
-        klaster_ilp: 'klaster1', label_klaster: 'Klaster 1 — Manajemen', mode_laporan: 'khusus',
-        nama_laporan: 'Laporan Penerimaan Pembinaan & Tindak Lanjut Umpan Balik TPCB Dinas Kesehatan',
-        ringkasan_standar: 'Dokumentasi penerimaan pembinaan terpadu/teknis oleh Tim Pembina Cluster Binaan (TPCB) Dinkes Kab/Kota (RUK/RPK, SPM, PPN, CKG, PPS, INM, IKP) beserta pelaksanaan tindak lanjut atas rekomendasi umpan balik TPCB.',
-        modul_aktif: ['capaian', 'rtl', 'foto', 'udnf'],
-        bukti_d_wajib: [
-            'Surat tugas/undangan, daftar hadir, notulensi & foto kunjungan pembinaan TPCB',
-            'Salinan catatan umpan balik tertulis dari TPCB Dinkes',
-            'Matriks tindak lanjut & bukti perbaikan Puskesmas atas umpan balik TPCB'
-        ],
-        template_tabel_judul: 'Tabel Matriks Umpan Balik Pembinaan TPCB Dinkes & Realisasi Tindak Lanjut Puskesmas',
-        template_tabel_kolom: ['No', 'Tanggal & Fokus Pembinaan TPCB', 'Temuan / Umpan Balik TPCB', 'Rekomendasi Perbaikan', 'Tindak Lanjut Puskesmas', 'Bukti Penyelesaian', 'Status'],
-        cara_isi_dan_hitung: '1. Catat seluruh poin umpan balik tertulis TPCB. 2. % Penyelesaian Rekomendasi = (Poin Selesai / Total Poin Rekomendasi) x 100%. 3. Lampirkan bukti perbaikan untuk verifikasi kunjungan TPCB berikutnya.',
-        alur_pelaporan: 'Tim Manajemen & Mutu -> Koordinasi PJ Klaster -> Pengesahan Kepala Puskesmas -> Kirim Laporan TL ke TPCB Dinkes Kab/Kota.',
-        pertanggungjawaban: 'Penyusun: Ketua Tim Mutu & Kasubbag TU; Verifikator: PJ Klaster; Pengesah: Kepala Puskesmas; Arsip: Map Pembinaan TPCB.',
-        kata_kunci_cari: 'tpcb pembinaan dinas kesehatan umpan balik pps pendampingan 1.7.1'
+        telusur_w_o_s: 'O: Kartu APAR, jalur evakuasi & bebas rokok. S: Peragaan APAR (PASS). W: Hasil debriefing terakhir?',
+        jebakan_surveior: 'Ada foto simulasi tanpa dokumen HVA dan tanpa notulensi Debriefing; kartu inspeksi APAR bolong.',
+        template_indikator_capaian: 'Partisipasi Pegawai dalam Simulasi & Debriefing::90::%::gte|Persentase Kelaikan APAR & Jalur Evakuasi::100::%::gte|Waktu Evakuasi Total ke Titik Kumpul (<= 5 Menit)::5::Menit::lte',
+        template_rtl_fokus: 'Refill APAR kedaluwarsa, penambahan speaker alarm koridor belakang, sterilisasi jalur evakuasi, & revisi SOP.'
     }
 ];
-
-function parseCatalogCsvText(csvText) {
-    var rows = parseRFC4180CSV(csvText);
-    if (!rows || rows.length < 2) return [];
-    var header = rows[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
-    var colMap = {};
-    for (var h = 0; h < header.length; h++) colMap[header[h]] = h;
-
-    function getCol(r, key) {
-        var idx = colMap[key];
-        return (idx !== undefined && r[idx] !== undefined) ? String(r[idx]).trim() : '';
-    }
-
-    var parsed = [];
-    for (var i = 1; i < rows.length; i++) {
-        var r = rows[i];
-        var id = getCol(r, 'id_katalog');
-        var nama = getCol(r, 'nama_laporan');
-        if (!id && !nama) continue;
-
-        var rawMod = getCol(r, 'modul_aktif');
-        var modArr = rawMod ? rawMod.split('|').map(function (s) { return s.trim().toLowerCase(); }).filter(Boolean) : ['capaian', 'rtl', 'foto', 'udnf'];
-
-        var rawBukti = getCol(r, 'bukti_d_wajib');
-        var buktiArr = rawBukti ? rawBukti.split('|').map(function (s) { return s.trim(); }).filter(Boolean) : [];
-
-        var rawCols = getCol(r, 'template_tabel_kolom');
-        var colsArr = rawCols ? rawCols.split('|').map(function (s) { return s.trim(); }).filter(Boolean) : ['No', 'Uraian', 'Target', 'Realisasi', 'Keterangan'];
-
-        var modeRaw = getCol(r, 'mode_laporan').toLowerCase();
-        var modeClean = (modeRaw === 'program' || modeRaw === 'khusus') ? modeRaw : 'kegiatan';
-
-        parsed.push({
-            id_katalog: id || ('LAP-' + i),
-            bab: getCol(r, 'bab') || 'Bab I',
-            standar: getCol(r, 'standar') || '',
-            kriteria: getCol(r, 'kriteria') || '',
-            ep_kode: getCol(r, 'ep_kode') || '',
-            kode_rdows: getCol(r, 'kode_rdows') || 'D, W',
-            klaster_ilp: getCol(r, 'klaster_ilp') || 'klaster1',
-            label_klaster: getCol(r, 'label_klaster') || 'Klaster 1 — Manajemen',
-            mode_laporan: modeClean,
-            nama_laporan: nama,
-            ringkasan_standar: getCol(r, 'ringkasan_standar'),
-            modul_aktif: modArr,
-            bukti_d_wajib: buktiArr,
-            template_tabel_judul: getCol(r, 'template_tabel_judul'),
-            template_tabel_kolom: colsArr,
-            cara_isi_dan_hitung: getCol(r, 'cara_isi_dan_hitung'),
-            alur_pelaporan: getCol(r, 'alur_pelaporan'),
-            pertanggungjawaban: getCol(r, 'pertanggungjawaban'),
-            kata_kunci_cari: getCol(r, 'kata_kunci_cari').toLowerCase()
-        });
-    }
-    return parsed;
-}
 
 function updateCatalogStatusPill(text, isReady) {
     var el = document.getElementById('catalogStatusPill');
@@ -469,869 +476,1108 @@ function updateCatalogStatusPill(text, isReady) {
         : '<i class="fa-solid fa-triangle-exclamation"></i> ') + escapeHtml(text);
 }
 
-function loadStandardCatalogFromAssets() {
-    var cacheBustUrl = CATALOG_CSV_PATH + '?v=' + Date.now();
-    if (typeof fetch !== 'function') {
-        accreditationCatalog = FALLBACK_CATALOG_ENTRIES.slice();
-        catalogSourceLabel = accreditationCatalog.length + ' Standar (Offline)';
-        updateCatalogStatusPill(catalogSourceLabel, false);
-        if (typeof onCatalogFilterChange === 'function') onCatalogFilterChange();
-        return;
+function rebuildUnifiedCatalog() {
+    var list = [];
+    var byId = {};
+
+    for (var i = 0; i < relationalDB.masterRows.length; i++) {
+        var m = relationalDB.masterRows[i];
+        var id = m.id_katalog;
+        if (!id) continue;
+
+        var mp = relationalDB.mappingById[id] || {};
+        var kl = relationalDB.klasterByKey[m.file_klaster_csv + '::' + m.id_klaster_ref] || {};
+        var bb = relationalDB.babByKey[m.file_bab_csv + '::' + m.id_bab_ref] || {};
+
+        var modeRaw = String(m.mode_laporan || 'kegiatan').toLowerCase();
+        var modeClean = (modeRaw === 'program' || modeRaw === 'khusus') ? modeRaw : 'kegiatan';
+
+        var rec = {
+            id_katalog: id,
+            file_klaster_csv: m.file_klaster_csv || '',
+            id_klaster_ref: m.id_klaster_ref || '',
+            file_bab_csv: m.file_bab_csv || '',
+            id_bab_ref: m.id_bab_ref || '',
+            bab: m.bab || bb.bab || 'Bab I',
+            standar: m.standar || bb.standar || '',
+            kriteria: m.kriteria || bb.kriteria || '',
+            ep_kode: m.ep_kode || bb.ep_kode || '',
+            kode_rdows: m.kode_rdows || bb.kode_rdows || 'D, W',
+            klaster_ilp: m.klaster_ilp || kl.klaster_ilp || 'klaster1',
+            label_klaster: m.label_klaster || 'Klaster 1 — Manajemen',
+            unit_tim: m.unit_tim || kl.sub_unit_pelaksana || '',
+            mode_laporan: modeClean,
+            nama_laporan: m.nama_laporan || '',
+            id_tool_utama: m.id_tool_utama || 'T01_USG_PKP',
+            id_tool_pendukung: splitPipe(m.id_tool_pendukung),
+            regulasi_inti: m.regulasi_inti || '',
+            kata_kunci_cari: (m.kata_kunci_cari || '').toLowerCase(),
+
+            // Dari 01-mapping-ilp-akreditasi.csv
+            bab_ep_pendukung: mp.bab_ep_pendukung || '',
+            jenis_relasi: mp.jenis_relasi || '',
+            klaster_pendukung_lp: splitPipe(mp.klaster_pendukung_lp),
+            mitra_lintas_sektor_ls: splitPipe(mp.mitra_lintas_sektor_ls),
+            dampak_silang_akreditasi: mp.dampak_silang_akreditasi || '',
+
+            // Dari k1..k5 (Operasional Klaster ILP)
+            sub_unit_pelaksana: kl.sub_unit_pelaksana || m.unit_tim || '',
+            siklus_hidup_sasaran: kl.siklus_hidup_sasaran || '',
+            standar_ideal_operasional: kl.standar_ideal_operasional || bb.pokok_pikiran_kunci || '',
+            tahapan_pelaksanaan_ideal: kl.tahapan_pelaksanaan_ideal || '',
+            modul_otomatis: splitPipe(kl.modul_otomatis || 'capaian|evaluasi4d|lpls|smarttool|rtl|foto|notulensi|hadir|umpanbalik'),
+            tabel_utama_judul: kl.tabel_utama_judul || ('Tabel 1. Data Utama ' + (m.nama_laporan || '')),
+            tabel_utama_kolom: splitPipe(kl.tabel_utama_kolom || 'No|Uraian|Target|Realisasi|Keterangan'),
+            tabel_sekunder_judul: kl.tabel_sekunder_judul || '',
+            tabel_sekunder_kolom: splitPipe(kl.tabel_sekunder_kolom),
+            panduan_evaluasi_4dimensi: kl.panduan_evaluasi_4dimensi || '',
+            panduan_evaluasi_lpls: kl.panduan_evaluasi_lpls || '',
+            cara_isi_dan_hitung: kl.cara_isi_dan_hitung || '',
+            alur_pelaporan_dan_tanggungjawab: kl.alur_pelaporan_dan_tanggungjawab || '',
+
+            // Dari b1..b5 (Substansi Bab Akreditasi & Regulasi Luas)
+            pokok_pikiran_kunci: bb.pokok_pikiran_kunci || '',
+            regulasi_lengkap: bb.regulasi_lengkap || m.regulasi_inti || '',
+            bukti_d_wajib: splitPipe(bb.bukti_d_wajib),
+            telusur_w_o_s: bb.telusur_w_o_s || '',
+            jebakan_surveior: bb.jebakan_surveior || '',
+            template_indikator_capaian: bb.template_indikator_capaian || '',
+            template_rtl_fokus: bb.template_rtl_fokus || ''
+        };
+
+        list.push(rec);
+        byId[id] = rec;
     }
 
-    fetch(cacheBustUrl)
-        .then(function (res) {
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            return res.text();
-        })
-        .then(function (txt) {
-            var parsed = parseCatalogCsvText(txt);
-            if (!parsed || parsed.length === 0) throw new Error('Isi CSV kosong');
-            accreditationCatalog = parsed;
-            catalogSourceLabel = parsed.length + ' Standar CSV';
-            updateCatalogStatusPill(catalogSourceLabel, true);
-            if (typeof onCatalogFilterChange === 'function') onCatalogFilterChange();
-        })
-        .catch(function () {
-            accreditationCatalog = FALLBACK_CATALOG_ENTRIES.slice();
-            catalogSourceLabel = accreditationCatalog.length + ' Bawaan (Klik Muat CSV)';
-            updateCatalogStatusPill(catalogSourceLabel, false);
-            if (typeof onCatalogFilterChange === 'function') onCatalogFilterChange();
-        });
+    if (list.length === 0) {
+        for (var j = 0; j < FALLBACK_UNIFIED_CATALOG.length; j++) {
+            var fb = FALLBACK_UNIFIED_CATALOG[j];
+            list.push(fb);
+            byId[fb.id_katalog] = fb;
+        }
+    }
+
+    relationalDB.unifiedList = list;
+    relationalDB.unifiedById = byId;
 }
 
-function loadCustomCatalogCSV(event) {
-    var file = event.target.files && event.target.files[0];
-    if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function (e) {
-        var parsed = parseCatalogCsvText(e.target.result);
-        if (!parsed || parsed.length === 0) {
-            alert('Berkas CSV tidak dikenali sebagai Katalog Standar Akreditasi. Pastikan header kolom sesuai standar-akreditasi-laporan-ilp.csv.');
-            return;
-        }
-        accreditationCatalog = parsed;
-        catalogSourceLabel = parsed.length + ' Standar (Kustom)';
-        updateCatalogStatusPill(catalogSourceLabel, true);
-        if (typeof onCatalogFilterChange === 'function') onCatalogFilterChange();
-        alert('Berhasil memuat ' + parsed.length + ' katalog standar akreditasi dari berkas ' + file.name + '.');
-    };
-    reader.readAsText(file, 'UTF-8');
-    event.target.value = '';
+function getAllUnifiedCatalogRecords() {
+    return relationalDB.unifiedList.length ? relationalDB.unifiedList : FALLBACK_UNIFIED_CATALOG;
 }
 
 function findCatalogById(id) {
     if (!id) return null;
-    for (var i = 0; i < accreditationCatalog.length; i++) {
-        if (accreditationCatalog[i].id_katalog === id) return accreditationCatalog[i];
-    }
-    for (var j = 0; j < FALLBACK_CATALOG_ENTRIES.length; j++) {
-        if (FALLBACK_CATALOG_ENTRIES[j].id_katalog === id) return FALLBACK_CATALOG_ENTRIES[j];
+    if (relationalDB.unifiedById[id]) return relationalDB.unifiedById[id];
+    for (var i = 0; i < FALLBACK_UNIFIED_CATALOG.length; i++) {
+        if (FALLBACK_UNIFIED_CATALOG[i].id_katalog === id) return FALLBACK_UNIFIED_CATALOG[i];
     }
     return null;
 }
 
+function fetchCsvTextSafe(path) {
+    return fetch(path + '?v=' + Date.now()).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status + ' (' + path + ')');
+        return res.text();
+    });
+}
+
+function loadAllRelationalCSVsFromAssets() {
+    if (typeof fetch !== 'function') {
+        relationalDB.sourceMode = 'fallback';
+        rebuildUnifiedCatalog();
+        updateCatalogStatusPill(relationalDB.unifiedList.length + ' Bawaan (Offline)', false);
+        notifyCatalogReady();
+        return;
+    }
+
+    var tasks = [];
+    tasks.push(fetchCsvTextSafe(CATALOG_ASSETS.master).then(function (txt) { return { kind: 'master', file: '00-master-relasional.csv', text: txt }; }).catch(function () { return null; }));
+    tasks.push(fetchCsvTextSafe(CATALOG_ASSETS.mapping).then(function (txt) { return { kind: 'mapping', file: '01-mapping-ilp-akreditasi.csv', text: txt }; }).catch(function () { return null; }));
+
+    CATALOG_ASSETS.klasters.forEach(function (fn) {
+        tasks.push(fetchCsvTextSafe('assets/' + fn).then(function (txt) { return { kind: 'klaster', file: fn, text: txt }; }).catch(function () { return null; }));
+    });
+    CATALOG_ASSETS.babs.forEach(function (fn) {
+        tasks.push(fetchCsvTextSafe('assets/' + fn).then(function (txt) { return { kind: 'bab', file: fn, text: txt }; }).catch(function () { return null; }));
+    });
+
+    Promise.all(tasks).then(function (results) {
+        var loadedCount = 0;
+        relationalDB.masterRows = [];
+        relationalDB.mappingById = {};
+        relationalDB.klasterByKey = {};
+        relationalDB.babByKey = {};
+
+        for (var i = 0; i < results.length; i++) {
+            var res = results[i];
+            if (!res || !res.text) continue;
+            var objs = csvToObjectList(res.text);
+            if (!objs.length) continue;
+            loadedCount++;
+
+            if (res.kind === 'master') {
+                relationalDB.masterRows = objs;
+            } else if (res.kind === 'mapping') {
+                objs.forEach(function (o) { if (o.id_katalog) relationalDB.mappingById[o.id_katalog] = o; });
+            } else if (res.kind === 'klaster') {
+                objs.forEach(function (o) { if (o.id_klaster_ref) relationalDB.klasterByKey[res.file + '::' + o.id_klaster_ref] = o; });
+            } else if (res.kind === 'bab') {
+                objs.forEach(function (o) { if (o.id_bab_ref) relationalDB.babByKey[res.file + '::' + o.id_bab_ref] = o; });
+            }
+        }
+
+        relationalDB.loadedFilesCount = loadedCount;
+        rebuildUnifiedCatalog();
+
+        if (relationalDB.masterRows.length > 0) {
+            relationalDB.sourceMode = 'assets';
+            updateCatalogStatusPill(loadedCount + '/12 CSV • ' + relationalDB.unifiedList.length + ' EP', true);
+        } else {
+            relationalDB.sourceMode = 'fallback';
+            updateCatalogStatusPill('Offline (' + relationalDB.unifiedList.length + ' Bawaan — Muat CSV)', false);
+        }
+
+        notifyCatalogReady();
+    });
+}
+
+function loadCustomCatalogCSVFiles(event) {
+    var files = event.target.files;
+    if (!files || !files.length) return;
+
+    var readers = [];
+    for (var i = 0; i < files.length; i++) {
+        (function (f) {
+            readers.push(new Promise(function (resolve) {
+                var r = new FileReader();
+                r.onload = function (e) { resolve({ name: f.name, text: String(e.target.result || '') }); };
+                r.onerror = function () { resolve(null); };
+                r.readAsText(f, 'UTF-8');
+            }));
+        })(files[i]);
+    }
+
+    Promise.all(readers).then(function (items) {
+        var applied = 0;
+        for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            if (!it || !it.text) continue;
+            var objs = csvToObjectList(it.text);
+            if (!objs.length) continue;
+            var sample = objs[0];
+
+            if (sample.file_klaster_csv !== undefined && sample.file_bab_csv !== undefined) {
+                relationalDB.masterRows = objs;
+                applied++;
+            } else if (sample.bab_ep_pendukung !== undefined && sample.id_mapping !== undefined) {
+                objs.forEach(function (o) { if (o.id_katalog) relationalDB.mappingById[o.id_katalog] = o; });
+                applied++;
+            } else if (sample.id_klaster_ref !== undefined) {
+                objs.forEach(function (o) { if (o.id_klaster_ref) relationalDB.klasterByKey[it.name + '::' + o.id_klaster_ref] = o; });
+                applied++;
+            } else if (sample.id_bab_ref !== undefined) {
+                objs.forEach(function (o) { if (o.id_bab_ref) relationalDB.babByKey[it.name + '::' + o.id_bab_ref] = o; });
+                applied++;
+            }
+        }
+
+        if (applied === 0) {
+            alert('Tidak ada berkas CSV yang dikenali sebagai bagian dari paket 12 CSV relasional.');
+            return;
+        }
+
+        relationalDB.sourceMode = 'custom';
+        rebuildUnifiedCatalog();
+        updateCatalogStatusPill('Kustom (' + applied + ' CSV • ' + relationalDB.unifiedList.length + ' EP)', true);
+        notifyCatalogReady();
+        alert('Berhasil memuat ' + applied + ' berkas CSV referensi (' + relationalDB.unifiedList.length + ' katalog aktif).');
+    });
+
+    event.target.value = '';
+}
+
+function notifyCatalogReady() {
+    if (typeof onCatalogFilterChange === 'function') onCatalogFilterChange();
+    if (typeof syncSmartToolsForActiveCatalog === 'function') syncSmartToolsForActiveCatalog();
+    if (typeof loadLapFormFromState === 'function') loadLapFormFromState();
+}
+
 // ==========================================================================
-// 6 PRESET LAPORAN LENGKAP (2 PER MODE: KEGIATAN, PROGRAM/CKG/MUTU, KHUSUS)
+// PENGENDALI COLLAPSIBLE SIDEBAR & RESIZABLE SPLITTER (POINTER EVENTS)
 // ==========================================================================
+
+function loadLayoutPreferences() {
+    try {
+        var raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+        if (!raw) return;
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.collapsed === 'boolean') sidebarState.collapsed = parsed.collapsed;
+        if (parsed && typeof parsed.widthPx === 'number') {
+            sidebarState.widthPx = Math.max(360, Math.min(780, parsed.widthPx));
+        }
+    } catch (e) {}
+}
+
+function saveLayoutPreferences() {
+    try {
+        localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(sidebarState));
+    } catch (e) {}
+}
+
+function applySidebarLayoutState() {
+    document.documentElement.style.setProperty('--sidebar-w', sidebarState.widthPx + 'px');
+    var ws = document.getElementById('mainWorkspace');
+    var btn = document.getElementById('btnToggleSidebar');
+    if (ws) ws.classList.toggle('sidebar-collapsed', !!sidebarState.collapsed);
+    if (btn) {
+        btn.classList.toggle('is-collapsed', !!sidebarState.collapsed);
+        btn.title = sidebarState.collapsed ? 'Tampilkan Panel Editor Sidebar' : 'Sembunyikan Panel Editor (Perluas Preview 100%)';
+    }
+    if (typeof applyPreviewZoom === 'function') {
+        requestAnimationFrame(function () { applyPreviewZoom(); });
+    }
+}
+
+function toggleSidebarCollapse() {
+    sidebarState.collapsed = !sidebarState.collapsed;
+    applySidebarLayoutState();
+    saveLayoutPreferences();
+}
+
+function initWorkspaceSplitter() {
+    var splitter = document.getElementById('sidebarSplitter');
+    var ws = document.getElementById('mainWorkspace');
+    if (!splitter || !ws) return;
+
+    var dragging = false;
+
+    splitter.addEventListener('pointerdown', function (e) {
+        if (sidebarState.collapsed || window.innerWidth <= 1120) return;
+        dragging = true;
+        splitter.classList.add('is-dragging');
+        document.body.classList.add('is-resizing-sidebar');
+        if (splitter.setPointerCapture) {
+            try { splitter.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+        e.preventDefault();
+    });
+
+    window.addEventListener('pointermove', function (e) {
+        if (!dragging) return;
+        var wsRect = ws.getBoundingClientRect();
+        var padLeft = parseFloat(window.getComputedStyle(ws).paddingLeft) || 0;
+        var rawW = e.clientX - wsRect.left - padLeft;
+        var maxW = Math.min(780, Math.max(420, wsRect.width - 360));
+        var clamped = Math.round(Math.max(360, Math.min(maxW, rawW)));
+        sidebarState.widthPx = clamped;
+        document.documentElement.style.setProperty('--sidebar-w', clamped + 'px');
+    });
+
+    function finishDrag() {
+        if (!dragging) return;
+        dragging = false;
+        splitter.classList.remove('is-dragging');
+        document.body.classList.remove('is-resizing-sidebar');
+        saveLayoutPreferences();
+        if (typeof applyPreviewZoom === 'function') applyPreviewZoom();
+    }
+
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+
+    // Klik ganda pada pembatas untuk mengembalikan ke lebar default 520px
+    splitter.addEventListener('dblclick', function () {
+        sidebarState.widthPx = 520;
+        applySidebarLayoutState();
+        saveLayoutPreferences();
+    });
+}
+
+// ==========================================================================
+// PEMBANGUN DEFAULT 4 LAMPIRAN WAJIB (NOTULENSI, HADIR, UMPAN BALIK, TOOL)
+// ==========================================================================
+
+function createTaggedLampiran(tag, lapMeta) {
+    var judulKeg = (lapMeta && lapMeta.judul) ? lapMeta.judul : 'KEGIATAN / PROGRAM PUSKESMAS';
+    var periode = (lapMeta && lapMeta.periodePelaksanaan) ? lapMeta.periodePelaksanaan : formatTanggalIndo(getTodayISO());
+    var lokasi = (lapMeta && lapMeta.lokasi) ? lapMeta.lokasi : 'UPTD Puskesmas Jambesari';
+    var pj = (lapMeta && lapMeta.namaPenyusun) ? lapMeta.namaPenyusun : 'Anwar Hidayat, Amd.Kep';
+
+    if (tag === 'notulensi') {
+        return {
+            tag: 'notulensi',
+            judul: 'NOTULENSI / KRONOLOGI PELAKSANAAN KEGIATAN',
+            intro: 'Kegiatan : ' + judulKeg + '\nWaktu : ' + periode + '\nTempat : ' + lokasi + '\nPenanggung Jawab : ' + pj,
+            orientation: 'portrait',
+            tables: [{
+                judul: 'Tabel Lampiran Notulensi Jalannya Kegiatan, Diskusi & Kesepakatan',
+                cols: ['No', 'Tahap / Pokok Bahasan', 'Uraian Pembahasan & Dinamika Lapangan', 'Kesepakatan / Tindak Lanjut'],
+                rows: [
+                    ['1', 'Pembukaan & Penjelasan Tujuan', 'Penyampaian tujuan, alur kegiatan & informasi hak/peran sasaran sesuai KAK.', 'Peserta memahami alur pelaksanaan'],
+                    ['2', 'Pelaksanaan Inti & Diskusi', 'Penyampaian materi/layanan utama, pemeriksaan/audit & tanya jawab interaktif.', 'Tercatat temuan utama & kebutuhan tindak lanjut'],
+                    ['3', 'Evaluasi & Penutup', 'Penyimpulan capaian, pencatatan umpan balik & kesepakatan jadwal tindak lanjut.', 'Seluruh pihak menyepakati RTL']
+                ]
+            }],
+            outro: 'Notulensi disusun sesuai fakta lapangan sebagai bukti rekaman akreditasi (Kode D).'
+        };
+    }
+
+    if (tag === 'daftar_hadir') {
+        return {
+            tag: 'daftar_hadir',
+            judul: 'REKAPITULASI DAFTAR HADIR PESERTA, PELAKSANA & LINTAS PROGRAM/SEKTOR',
+            intro: 'Kegiatan : ' + judulKeg + '\nWaktu / Tempat : ' + periode + ' / ' + lokasi,
+            orientation: 'portrait',
+            tables: [{
+                judul: 'Tabel Lampiran Rekapitulasi Kehadiran Peserta & Unsur Terlibat',
+                cols: ['No', 'Nama Lengkap / Unsur', 'Jabatan / Desa / Instansi (LP/LS)', 'Status Kehadiran', 'Tanda Tangan / Paraf'],
+                rows: [
+                    ['1', '', 'Penanggung Jawab / Pelaksana Puskesmas', 'Hadir', ''],
+                    ['2', '', 'Perwakilan Lintas Program', 'Hadir', ''],
+                    ['3', '', 'Perwakilan Lintas Sektor / Kader / Sasaran', 'Hadir', ''],
+                    ['4', '', '', '', ''],
+                    ['5', '', '', '', '']
+                ]
+            }],
+            outro: 'Daftar hadir asli bertandatangan basah tersimpan dalam bundel arsip fisik unit/klaster.'
+        };
+    }
+
+    if (tag === 'umpan_balik') {
+        return {
+            tag: 'umpan_balik',
+            judul: 'REKAPITULASI UMPAN BALIK / KELUHAN SASARAN & TINDAK LANJUT',
+            intro: 'Dokumentasi masukan, saran, dan keluhan dari sasaran, masyarakat, lintas program, maupun lintas sektor beserta analisis dan tindak lanjutnya (EP 1.1.2 / 2.2.2).',
+            orientation: 'landscape',
+            tables: [{
+                judul: 'Tabel Lampiran Identifikasi, Analisis & Tindak Lanjut Umpan Balik',
+                cols: ['No', 'Sumber Umpan Balik', 'Uraian Masukan / Keluhan', 'Analisis Penyebab', 'Tindak Lanjut Perbaikan', 'Status Evaluasi'],
+                rows: [
+                    ['1', 'Peserta / Sasaran Kegiatan', 'Masukan terkait penyesuaian jam pelaksanaan & penyediaan media edukasi ringkas', 'Sebagian sasaran bekerja di jam pagi', 'Diusulkan penyesuaian jadwal & distribusi lembar edukasi bergambar pada siklus berikutnya', 'Masuk Bab IV & RTL Bab VII']
+                ]
+            }],
+            outro: ''
+        };
+    }
+
+    if (tag === 'smart_tool') {
+        return {
+            tag: 'smart_tool',
+            judul: 'LEMBAR KERJA & HASIL PERHITUNGAN INSTRUMEN TEKNIS (SMART TOOL)',
+            intro: 'Lampiran ini menyajikan rekapitulasi perhitungan instrumen teknis bidang terkait (HVA/HRA/ICRA/FMEA/INM/File Kepegawaian/JDIH/SKM/Budaya KP/CKG/PPN) yang dihasilkan otomatis melalui panel Smart Tools.',
+            orientation: 'landscape',
+            tables: [{
+                judul: 'Tabel Lampiran Hasil Instrumen Teknis',
+                cols: ['No', 'Parameter / Aspek Dinilai', 'Skor / Hasil', 'Kategori / Status', 'Rekomendasi'],
+                rows: [
+                    ['1', 'Gunakan panel "Smart Tools Teknis Akreditasi" di sidebar lalu klik "Jadikan Lampiran Instrumen"', '-', 'Siap Diisi', 'Otomatis menggantikan baris contoh ini']
+                ]
+            }],
+            outro: ''
+        };
+    }
+
+    return {
+        tag: '',
+        judul: 'LAMPIRAN PENDUKUNG TAMBAHAN',
+        intro: '',
+        orientation: 'portrait',
+        tables: [],
+        outro: ''
+    };
+}
+
+// ==========================================================================
+// 6 PRESET LAPORAN KAYA 8 BAB (2 PER MODE: KEGIATAN, PROGRAM/CKG, KHUSUS)
+// ==========================================================================
+
+function buildDefaultEval4DRows(contextHint) {
+    return [
+        {
+            dimensi: 'Metode & Media/Teknologi',
+            rencana: (contextHint && contextHint.metodeRencana) || 'Tatap muka interaktif menggunakan lembar balik, demonstrasi & daftar tilik standar',
+            realisasi: (contextHint && contextHint.metodeRealisasi) || 'Terlaksana sesuai metode interaktif & praktik langsung',
+            ketepatan: 'Tepat',
+            kendala: (contextHint && contextHint.metodeKendala) || 'Sebagian sasaran memerlukan media visual sederhana berbahasa lokal',
+            usulanPerubahan: (contextHint && contextHint.metodeUbah) || 'Pertahankan metode praktik; tambahkan media ringkas/video pendek WA grup kader'
+        },
+        {
+            dimensi: 'Sasaran & Volume',
+            rencana: (contextHint && contextHint.sasaranRencana) || 'Sesuai target jumlah sasaran dalam KAK/RPK',
+            realisasi: (contextHint && contextHint.sasaranRealisasi) || 'Realisasi kehadiran/cakupan >= 90% dari target sasaran',
+            ketepatan: 'Tepat',
+            kendala: (contextHint && contextHint.sasaranKendala) || 'Sebagian sasaran berhalangan hadir karena bekerja di jam pagi',
+            usulanPerubahan: (contextHint && contextHint.sasaranUbah) || 'Lakukan kunjungan rumah bagi sasaran mangkir & perluas pelibatan pendamping keluarga'
+        },
+        {
+            dimensi: 'Waktu & Frekuensi/Jadwal',
+            rencana: (contextHint && contextHint.waktuRencana) || 'Sesuai jadwal RPK & kesepakatan bersama LP/LS',
+            realisasi: (contextHint && contextHint.waktuRealisasi) || 'Terlaksana tepat waktu tanpa pergeseran jadwal',
+            ketepatan: 'Tepat',
+            kendala: (contextHint && contextHint.waktuKendala) || 'Jam pagi berbenturan dengan jam kerja sebagian kepala keluarga/pekerja',
+            usulanPerubahan: (contextHint && contextHint.waktuUbah) || 'Pertimbangkan 1 sesi fleksibel sore/akhir pekan pada siklus berikutnya'
+        },
+        {
+            dimensi: 'Tempat / Lokasi & Aksesibilitas',
+            rencana: (contextHint && contextHint.tempatRencana) || 'Lokasi strategis, aman & mudah diakses sasaran',
+            realisasi: (contextHint && contextHint.tempatRealisasi) || 'Ruang bersih, ventilasi baik & dapat diakses lansia/ibu hamil',
+            ketepatan: 'Tepat',
+            kendala: (contextHint && contextHint.tempatKendala) || 'Kapasitas parkir/kursi tunggu padat pada jam puncak',
+            usulanPerubahan: (contextHint && contextHint.tempatUbah) || 'Penataan alur registrasi bertahap/sesi agar tidak terjadi kerumunan'
+        },
+        {
+            dimensi: 'Pelaksana, SDM & Logistik',
+            rencana: (contextHint && contextHint.sdmRencana) || 'Tim pelaksana kompeten lengkap dengan alat/BMHP terkalibrasi',
+            realisasi: (contextHint && contextHint.sdmRealisasi) || 'Seluruh petugas hadir sesuai surat tugas & logistik tercukupi',
+            ketepatan: 'Tepat',
+            kendala: (contextHint && contextHint.sdmKendala) || 'Beban pencatatan ganda manual dan aplikasi di lokasi luar gedung',
+            usulanPerubahan: (contextHint && contextHint.sdmUbah) || 'Pembagian tugas khusus 1 petugas/kader entri data digital di lokasi'
+        }
+    ];
+}
 
 function buildPresetLapKegKelasBumil() {
     var yr = getDefaultYear();
-    return {
-        catalogId: 'LAP-K2-07',
+    var metaInfo = {
         judul: 'PELAKSANAAN KELAS IBU HAMIL TERPADU DESA JAMBESARI TAHUN ' + yr,
-        subjudul: 'Klaster 2 (Ibu, Anak dan Remaja — ILP) • Turunan KAK Kelas Ibu Hamil',
-        noAcuan: '400.7/012/430.9.3.15/' + yr,
-        kodeEP: 'Bab II — Standar 2.6, Kriteria 2.6.3 (EP a, b, c, d, e)',
-        kodeRDOWS: 'R, D, W',
         periodePelaksanaan: '4 s.d. 25 Juni ' + yr + ' (4 Pertemuan)',
         lokasi: 'Balai Desa Jambesari, Kec. Jambesari Darussholah',
+        namaPenyusun: 'Anwar Hidayat, Amd.Kep'
+    };
+    return {
+        catalogId: 'LAP-034',
+        judul: metaInfo.judul,
+        subjudul: 'Klaster 2 (Ibu, Anak dan Remaja — ILP) • Turunan KAK Kelas Ibu Hamil',
+        noAcuan: '400.7/012/430.9.3.15/' + yr,
+        kodeEP: 'Bab II — Standar 2.6, Kriteria 2.6.3 (EP a-e) • Pendukung Bab IV (4.1.1 & 4.2.1)',
+        kodeRDOWS: 'R, D, W',
+        periodePelaksanaan: metaInfo.periodePelaksanaan,
+        lokasi: metaInfo.lokasi,
         klaster: 'Klaster 2 (Ibu, Anak dan Remaja)',
         sumberDana: 'BOK UPTD Puskesmas Jambesari',
         penyusun: 'Tim Pelaksana Kelas Ibu Hamil Klaster 2',
         jabatanPenyusun: 'Penanggung Jawab Klaster 2',
-        alurTanggungJawab: 'Bidan Desa & Tim Pelaksana -> Verifikasi PJ Klaster 2 -> Paparan Lokmin Bulanan -> Pengesahan Kepala Puskesmas -> Arsip Kohort KIA & Pelaporan Dinkes Kab. Bondowoso.',
-        caraIsiHitung: '1. Capaian (%) = (Realisasi / Target) x 100%. 2. Kenaikan skor pengetahuan = Rata-rata Post-Test - Rata-rata Pre-Test. 3. Pastikan seluruh ibu hamil risiko tinggi (KEK/anemia) memiliki rencana tindak lanjut kunjungan rumah.',
+        alurTanggungJawab: 'Bidan Desa/Koordinator KIA -> Verifikasi PJ Klaster 2 -> Paparan Lokmin Bulanan -> Pengesahan Kepala Puskesmas -> Arsip Kohort KIA & Pelaporan Dinkes Kab. Bondowoso.',
+        caraIsiHitung: '1. % Kehadiran = (Hadir / Target) x 100%. 2. Kenaikan Pengetahuan = Rata2 Post-Test - Pre-Test. 3. 100% ibu hamil terdeteksi risiko (anemia/KEK/preeklampsia) wajib tercatat tindak lanjut kunjungan rumah/rujukannya.',
         buktiD: [
-            { text: 'Undangan & jadwal sosialisasi pelaksanaan kegiatan (sesuai KAK)', checked: true },
-            { text: 'Daftar hadir peserta ibu hamil, kader & fasilitator (Pertemuan I–IV)', checked: true },
+            { text: 'Undangan, jadwal kesepakatan & bukti sosialisasi Kelas Ibu Hamil (sesuai KAK)', checked: true },
+            { text: 'Daftar hadir peserta ibu hamil, kader & fasilitator Pertemuan I–IV', checked: true },
             { text: 'Notulensi kegiatan, rekap hasil Pre-Test & Post-Test pengetahuan', checked: true },
-            { text: 'Rekap hasil pemeriksaan TD, LiLA, pemasangan stiker P4K & buku KIA', checked: true },
-            { text: 'Dokumentasi foto geotagging kegiatan & bukti SPJ realisasi dana BOK', checked: true }
+            { text: 'Rekap hasil pemeriksaan TD/LiLA, pemasangan stiker P4K & pemanfaatan Buku KIA', checked: true },
+            { text: 'Evaluasi ketepatan 4+1 Dimensi, Keterlibatan LP/LS, dokumentasi foto & SPJ BOK', checked: true }
         ],
         ringkasan: {
-            dasar: 'Dilaksanakan berdasarkan RPK Bulanan Juni ' + yr + ' dan KAK Nomor 400.7/012/430.9.3.15/' + yr + ' sebagai pemenuhan standar akreditasi Bab II Kriteria 2.6.3 dan percepatan penurunan AKI/AKB serta stunting.',
-            pelaksanaan: 'Terlaksana 4 kali pertemuan berturut-turut (4, 11, 18, dan 25 Juni ' + yr + ') pukul 08.30–11.30 WIB di Balai Desa Jambesari oleh Bidan Desa, Nutrisionis, dan Promkes bersama 2 Kader Posyandu serta dukungan Pemerintah Desa.',
-            sasaran: 'Target 15 orang ibu hamil; realisasi rata-rata kehadiran 14 orang per pertemuan (93,3%) didampingi 2 kader dan 3 petugas (total 19 orang/pertemuan).',
-            hasil: 'Seluruh 4 pertemuan terlaksana (100%); 13 dari 14 peserta (92,9%) memperoleh skor Post-Test >= 80 (rata-rata naik dari 62,5 menjadi 86,4); 100% peserta terpasang stiker P4K; teridentifikasi 2 ibu hamil anemia ringan dan 1 ibu hamil KEK yang langsung ditangani.',
-            kendala: '1 orang ibu hamil tidak hadir pada Pertemuan III–IV karena bekerja musiman di luar desa; 3 peserta belum didampingi suami karena jam pelaksanaan bertepatan jam kerja petani.',
-            rtl: 'Kunjungan rumah edukasi oleh Bidan Desa & Kader bagi 1 peserta mangkir (H+3); pemberian PMT lokal & TTD terpantau bagi 3 bumil anemia/KEK; penjadwalan 1 sesi khusus melibatkan suami pada angkatan desa berikutnya.',
-            biaya: 'Total realisasi Rp 2.090.000 dari pagu Rp 2.150.000 (serapan 97,2%) bersumber dari Dana BOK Tahun Anggaran ' + yr + ' dengan sisa efisiensi Rp 60.000.'
+            dasar: 'Dilaksanakan berdasar RPK Juni ' + yr + ', KAK No. 400.7/012/430.9.3.15/' + yr + ', PMK 21/2021, PMK 19/2024 (ILP) & KMK 165/2023 Kriteria 2.6.3 (mendukung PPN Stunting 4.1.1 & AKI/AKB 4.2.1).',
+            pelaksanaan: 'Terlaksana 4 pertemuan (4, 11, 18 & 25 Juni ' + yr + ') di Balai Desa Jambesari oleh Bidan Desa, Nutrisionis & Promkes bersama 2 Kader Posyandu, TP PKK & Pemerintah Desa.',
+            sasaran: 'Target 15 ibu hamil; rata-rata hadir 14 orang/sesi (93,3%). Evaluasi 4+1 dimensi menunjukkan metode, tempat & SDM tepat, namun jam pagi membatasi kehadiran suami (diusulkan sesi khusus Suami Siaga sore/akhir pekan).',
+            hasil: '4/4 pertemuan terlaksana (100%); 13/14 peserta (92,9%) lulus Post-Test >= 80 (rata-rata naik +23,9 poin dari 62,5 ke 86,4); 100% terpasang stiker P4K; 3 bumil Risti (2 anemia ringan, 1 KEK) langsung ditangani.',
+            kendala: '1 bumil absen Pertemuan III–IV karena kerja musiman luar desa; partisipasi suami hanya 20% karena jam kerja pertanian pagi; 1 bumil KEK butuh dukungan PMT pangan lokal berkelanjutan.',
+            rtl: 'Kunjungan rumah edukasi personal telah terlaksana 27 Juni bagi 1 bumil absen; PMT lokal 90 hari & kartu pantau TTD aktif bagi 3 bumil Risti; revisi jadwal sesi P4K/Suami Siaga pada angkatan desa berikutnya.',
+            biaya: 'Total realisasi Rp 2.090.000 dari pagu Rp 2.150.000 (serapan 97,2%, sisa Rp 60.000) bersumber dari Dana BOK Tahun Anggaran ' + yr + '.'
         },
         sections: [
             {
                 judul: 'PENDAHULUAN',
-                intro: 'Pelayanan kesehatan ibu hamil merupakan pilar utama Klaster 2 dalam Integrasi Layanan Primer (ILP) sesuai Permenkes Nomor 19 Tahun 2024 dan Standar Akreditasi Puskesmas KMK HK.01.07/MENKES/165/2023 Bab II Kriteria 2.6.3. Kelas Ibu Hamil diselenggarakan untuk meningkatkan pengetahuan, kesiapan persalinan aman (P4K), pemenuhan gizi 1.000 Hari Pertama Kehidupan, serta deteksi dini tanda bahaya kehamilan.\n\nLaporan pelaksanaan kegiatan ini disusun sebagai bentuk pertanggungjawaban teknis dan administratif (bukti dokumen Kode D) atas realisasi RPK Bulanan dan KAK Kelas Ibu Hamil Desa Jambesari Tahun ' + yr + '.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
+                intro: 'Kelas Ibu Hamil merupakan sarana belajar tatap muka berkelompok untuk meningkatkan pemahaman ibu dan keluarga tentang kehamilan sehat, gizi 1.000 HPK, persiapan persalinan aman (P4K), perawatan nifas/BBL, serta deteksi dini komplikasi. Laporan ini menyajikan pertanggungjawaban utuh pelaksanaan kegiatan sebagai bukti dokumen (Kode D) pemenuhan Standar Akreditasi Puskesmas KMK HK.01.07/MENKES/165/2023 Bab II Kriteria 2.6.3 sekaligus mendukung Bab IV (Stunting & AKI/AKB).',
+                orientation: 'portrait', role: 'normal', tables: [],
                 subs: [
-                    {
-                        judul: 'Dasar Pelaksanaan',
-                        isi: '1. Keputusan Menteri Kesehatan RI Nomor HK.01.07/MENKES/165/2023 tentang Standar Akreditasi Puskesmas (Bab II Kriteria 2.6.3 & Bab IV Kriteria 4.2.1).\n2. Peraturan Menteri Kesehatan RI Nomor 19 Tahun 2024 tentang Penyelenggaraan Puskesmas (Integrasi Layanan Primer).\n3. Rencana Pelaksanaan Kegiatan (RPK) Bulanan Klaster 2 dan KAK Nomor 400.7/012/430.9.3.15/' + yr + '.',
-                        orientation: 'inherit',
-                        tables: []
-                    },
-                    {
-                        judul: 'Tujuan Pelaporan',
-                        isi: '1. Menyajikan realisasi pelaksanaan 4 pertemuan Kelas Ibu Hamil dibandingkan terhadap jadwal dan indikator KAK.\n2. Mendokumentasikan capaian peningkatan pengetahuan (Pre/Post-Test), hasil skrining risiko ibu hamil, serta realisasi serapan dana BOK.\n3. Merumuskan analisis hambatan dan Rencana Tindak Lanjut (RTL) perbaikan berkelanjutan (PDCA/PDSA).',
-                        orientation: 'inherit',
-                        tables: []
-                    }
+                    { judul: 'Landasan Regulasi dan Dasar Pelaksanaan', isi: '1. Undang-Undang Nomor 17 Tahun 2023 tentang Kesehatan dan PP Nomor 28 Tahun 2024.\n2. Peraturan Menteri Kesehatan Nomor 21 Tahun 2021 tentang Pelayanan Kesehatan Masa Sebelum Hamil, Hamil, Persalinan dan Sesudah Melahirkan.\n3. Peraturan Menteri Kesehatan Nomor 6 Tahun 2024 (SPM) dan Nomor 19 Tahun 2024 tentang Penyelenggaraan Puskesmas (ILP).\n4. Keputusan Menteri Kesehatan Nomor HK.01.07/MENKES/165/2023 tentang Standar Akreditasi Puskesmas (Bab II Kriteria 2.6.3).\n5. RPK Bulanan Juni ' + yr + ' dan KAK Nomor 400.7/012/430.9.3.15/' + yr + '.', orientation: 'inherit', tables: [] },
+                    { judul: 'Gambaran Standar Ideal Pelaksanaan', isi: 'Sesuai Pedoman Pelaksanaan Kelas Ibu Hamil Kemenkes dan Pokok Pikiran KMK 165/2023, satu angkatan wajib dilaksanakan 4 kali pertemuan berurutan dengan maksimal 10–15 peserta per kelas, menggunakan Buku KIA dan Lembar Balik, didahului pemeriksaan TTV/LiLA serta Pre-Test, menyertakan praktik demo menu gizi & senam hamil aman, pengisian stiker P4K melibatkan keluarga, diakhiri Post-Test, serta tindak lanjut langsung bagi ibu hamil risiko tinggi.', orientation: 'inherit', tables: [] },
+                    { judul: 'Tujuan Pelaporan', isi: '1. Membandingkan realisasi pelaksanaan 4 pertemuan terhadap standar ideal & indikator KAK.\n2. Mengevaluasi ketepatan metode, sasaran, waktu, tempat, SDM serta keterlibatan lintas program & lintas sektor.\n3. Mendokumentasikan realisasi anggaran BOK, akar masalah, RTL & realisasi tindak lanjut (PDCA/PDSA).', orientation: 'inherit', tables: [] }
                 ]
             },
             {
-                judul: 'PELAKSANAAN KEGIATAN',
-                intro: 'Kegiatan dilaksanakan secara tatap muka interaktif di Balai Desa Jambesari menggunakan Lembar Balik Kelas Ibu Hamil Kemenkes, Buku KIA, alat pemeriksaan TD/LiLA, bahan demo menu isi piringku, serta matras senam hamil. Seluruh 4 pertemuan berjalan sesuai jadwal tanpa pergeseran waktu.',
-                orientation: 'landscape',
-                role: 'normal',
+                judul: 'PELAKSANAAN KEGIATAN DAN REKAPITULASI DATA UTAMA',
+                intro: 'Keempat pertemuan dilaksanakan berurutan di Balai Desa Jambesari dengan pendekatan diskusi dua arah, studi kasus Buku KIA, demonstrasi menu protein hewani lokal, dan praktik senam ibu hamil terpandu. Rekapitulasi data operasional tersaji pada dua tabel berikut:',
+                orientation: 'landscape', role: 'normal',
                 tables: [
                     {
-                        judul: 'Tabel 1. Rekapitulasi Pelaksanaan, Kehadiran & Hasil Skrining Kelas Ibu Hamil Desa Jambesari',
-                        cols: ['No', 'Pertemuan & Tanggal', 'Materi & Praktik', 'Hadir / Target', 'Skor Pre/Post-Test', 'Temuan Risiko (KEK/Anemia/TD)', 'Tindak Lanjut Langsung'],
+                        judul: 'Tabel 1. Rekapitulasi Pelaksanaan, Kehadiran, Pre-Post Test & Skrining Risiko Kelas Ibu Hamil',
+                        cols: ['No', 'Pertemuan & Tanggal', 'Materi & Praktik', 'Hadir / Target', 'Skor Pre -> Post', 'Temuan Risiko (KEK/Anemia/TD)', 'Tindak Lanjut Langsung'],
                         rows: [
-                            ['1', 'Pertemuan I (4 Juni ' + yr + ')', 'Pre-Test, Perubahan Kehamilan, Tanda Bahaya & Gizi Bumil', '15 / 15 (100%)', 'Rata-rata Pre: 62,5', '2 Bumil Hb < 11 g/dL, 1 Bumil LiLA 22,5 cm (KEK)', 'Konseling gizi & pemberian TTD + jadwal PMT lokal'],
-                            ['2', 'Pertemuan II (11 Juni ' + yr + ')', 'Persiapan Persalinan Aman, Stiker P4K & Demo Menu Gizi', '14 / 15 (93,3%)', 'Stiker P4K: 14/14', 'Semua TD normal (<130/80 mmHg)', 'Pengisian amanat persalinan & calon donor darah'],
-                            ['3', 'Pertemuan III (18 Juni ' + yr + ')', 'Perawatan Nifas, IMD/ASI Eksklusif, KB & Tanda Bahaya BBL', '13 / 15 (86,7%)', 'Diskusi aktif', '1 Bumil izin kerja luar desa, 1 izin kontrol RS', 'Koordinasi kader desa untuk jadwal kunjungan rumah'],
-                            ['4', 'Pertemuan IV (25 Juni ' + yr + ')', 'Pencegahan Penyakit Menular, Senam Hamil & Post-Test', '14 / 15 (93,3%)', 'Rata-rata Post: 86,4 (+23,9)', '13/14 (92,9%) lulus skor >= 80', 'Penyerahan buku KIA lengkap & jadwal ANC K6']
+                            ['1', 'Pertemuan I (4 Juni ' + yr + ')', 'Pre-Test, Perubahan Kehamilan, Tanda Bahaya & Gizi', '15 / 15 (100%)', 'Pre: 62,5', '2 Bumil Hb <11 g/dL, 1 Bumil KEK (LiLA 22,5 cm)', 'Konseling gizi, TTD terpantau & jadwal PMT lokal'],
+                            ['2', 'Pertemuan II (11 Juni ' + yr + ')', 'Persalinan Aman, Stiker P4K & Demo Menu Gizi', '14 / 15 (93,3%)', 'P4K: 14/14', 'Seluruh TD normal (<130/80 mmHg)', 'Pengisian amanat persalinan & calon donor darah'],
+                            ['3', 'Pertemuan III (18 Juni ' + yr + ')', 'Nifas, IMD/ASI Eksklusif, KB & Tanda Bahaya BBL', '13 / 15 (86,7%)', 'Diskusi aktif', '1 Bumil kerja luar desa, 1 izin kontrol RS', 'Penjadwalan kunjungan rumah bersama Kader'],
+                            ['4', 'Pertemuan IV (25 Juni ' + yr + ')', 'Pencegahan PM, Senam Hamil & Post-Test', '14 / 15 (93,3%)', 'Post: 86,4 (+23,9)', '13/14 (92,9%) mencapai skor >= 80', 'Penyerahan Buku KIA & jadwal kontrol ANC K6']
+                        ]
+                    },
+                    {
+                        judul: 'Tabel 2. Pemantauan Tindak Lanjut Ibu Hamil Risiko Tinggi Teridentifikasi pada Kelas Ibu Hamil',
+                        cols: ['No', 'Kode Bumil (Anonim)', 'Usia Kehamilan', 'Faktor Risiko Ditemukan', 'Intervensi Medis/Gizi', 'Rencana Persalinan (P4K)', 'Status Pemantauan'],
+                        rows: [
+                            ['1', 'Ny. S (24 Thn)', '24 Minggu', 'Anemia Ringan (Hb 10,4 g/dL)', 'TTD 2x1, edukasi diet zat besi, cek Hb ulang 1 bln', 'Puskesmas PONED (BPJS aktif)', 'Terkontrol & patuh TTD'],
+                            ['2', 'Ny. R (29 Thn)', '28 Minggu', 'Anemia Ringan (Hb 10,6 g/dL)', 'TTD 2x1 + konseling gizi & ANC dokter USG', 'Puskesmas PONED (BPJS aktif)', 'Terkontrol & patuh TTD'],
+                            ['3', 'Ny. M (22 Thn)', '20 Minggu', 'KEK (LiLA 22,5 cm)', 'PMT pangan lokal 90 hari + konseling protein hewani', 'Puskesmas PONED (calon donor siap)', 'PMT berjalan (BB naik +0,8 kg)']
                         ]
                     }
                 ],
                 subs: []
             },
             {
-                judul: 'HASIL DAN CAPAIAN INDIKATOR KEGIATAN',
-                intro: 'Evaluasi keberhasilan kegiatan dibandingkan secara objektif terhadap 6 indikator target yang ditetapkan dalam KAK Kelas Ibu Hamil sebagaimana tercantum pada tabel capaian berikut:',
-                orientation: 'landscape',
-                role: 'capaian',
-                tables: [],
-                subs: []
+                judul: 'HASIL DAN CAPAIAN INDIKATOR KEGIATAN (TARGET VS REALISASI)',
+                intro: 'Seluruh 5 indikator keberhasilan kegiatan dibandingkan secara kuantitatif terhadap target KAK sebagai berikut:',
+                orientation: 'landscape', role: 'capaian', tables: [], subs: []
+            },
+            {
+                judul: 'EVALUASI KETEPATAN PELAKSANAAN (4+1 DIMENSI) DAN KETERLIBATAN LP/LS',
+                intro: 'Evaluasi dilakukan terhadap ketepatan metode, sasaran, waktu, tempat, dan pelaksana (4+1 dimensi) untuk mengidentifikasi kebutuhan penyesuaian pada siklus berikutnya, serta evaluasi dukungan dan hambatan keterlibatan Lintas Program (LP) dan Lintas Sektor (LS):',
+                orientation: 'landscape', role: 'eval4d', tables: [], subs: []
+            },
+            {
+                judul: 'HASIL PERHITUNGAN INSTRUMEN TEKNIS BIDANG (SMART TOOL)',
+                intro: 'Ringkasan analisis indikator UKM Esensial Kesehatan Keluarga (Smart Tool T20_UKM_ESENSIAL_PENG) sebagai penguatan bukti ketercapaian program:',
+                orientation: 'landscape', role: 'smarttool', tables: [], subs: []
             },
             {
                 judul: 'REALISASI ANGGARAN DAN PERTANGGUNGJAWABAN BIAYA',
-                intro: 'Pelaksanaan kegiatan menggunakan alokasi dana BOK Tahun Anggaran ' + yr + ' secara akuntabel dengan seluruh kuitansi, daftar hadir, dan bukti pembelian bahan terlampir pada SPJ Bendahara BOK:',
-                orientation: 'landscape',
-                role: 'biaya',
-                tables: [],
-                subs: []
+                intro: 'Penggunaan dana BOK Tahun Anggaran ' + yr + ' dibandingkan terhadap pagu RAB KAK dengan seluruh bukti SPJ terverifikasi Bendahara BOK:',
+                orientation: 'landscape', role: 'biaya', tables: [], subs: []
             },
             {
-                judul: 'EVALUASI, ANALISIS MASALAH DAN RENCANA TINDAK LANJUT (PDCA/PDSA)',
-                intro: 'Berdasarkan hasil pemantauan pelaksanaan, umpan balik peserta (masukan agar jadwal melibatkan suami pada akhir pekan/sore), dan temuan risiko kehamilan, disusun matriks analisis masalah, RTL, serta tindak lanjut perbaikan berikut:',
-                orientation: 'landscape',
-                role: 'rtl',
-                tables: [],
-                subs: []
+                judul: 'ANALISIS KENDALA, AKAR MASALAH, RTL DAN TINDAK LANJUT (PDCA/PDSA)',
+                intro: 'Seluruh kendala lapangan dari Bab II–IV dianalisis akar penyebabnya menggunakan pendekatan 5 Whys dan dirumuskan rencana serta realisasi tindak lanjutnya secara tertutup (closed-loop):',
+                orientation: 'landscape', role: 'rtl', tables: [], subs: []
             },
             {
                 judul: 'PENUTUP',
-                intro: 'Kegiatan Kelas Ibu Hamil Terpadu Desa Jambesari Tahun ' + yr + ' telah terlaksana dengan baik dan memenuhi seluruh target indikator utama KAK serta elemen penilaian akreditasi Bab II Kriteria 2.6.3. Hasil laporan ini akan disampaikan pada Lokakarya Mini Bulanan Puskesmas sebagai bahan koordinasi lintas program dan tindak lanjut kunjungan rumah sasaran risiko tinggi.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
+                intro: 'Kegiatan Kelas Ibu Hamil Terpadu Desa Jambesari Tahun ' + yr + ' telah terlaksana sesuai standar KMK 165/2023 Kriteria 2.6.3 dan Juknis ILP dengan capaian indikator rata-rata melampaui target serta serapan anggaran akuntabel (97,2%). Rekomendasi modifikasi jadwal sesi Suami Siaga dan pendampingan 3 ibu hamil risiko tinggi diusulkan masuk pembahasan Lokakarya Mini Bulanan Puskesmas dan koordinasi bersama Pemerintah Desa Jambesari.',
+                orientation: 'portrait', role: 'normal', tables: [], subs: []
             }
         ],
         capaianModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 2. Capaian Indikator Keberhasilan Kegiatan (Target KAK vs Realisasi)',
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 3. Capaian Indikator Keberhasilan Kegiatan (Target KAK vs Realisasi)',
             rows: [
-                { indikator: 'Pelaksanaan 4 Sesi Pertemuan Sesuai Jadwal KAK', satuan: 'Sesi', target: 4, realisasi: 4, keterangan: 'Seluruh 4 sesi terlaksana tepat waktu di Balai Desa' },
-                { indikator: 'Rata-Rata Tingkat Kehadiran Peserta Ibu Hamil', satuan: '%', target: 90, realisasi: 93.3, keterangan: 'Rata-rata 14 dari 15 sasaran hadir per pertemuan' },
-                { indikator: 'Peserta Mengalami Peningkatan Pengetahuan (Post-Test >= 80)', satuan: '%', target: 85, realisasi: 92.9, keterangan: '13 dari 14 peserta mencapai skor >= 80 (naik +23,9 poin)' },
-                { indikator: 'Kepemilikan Stiker P4K & Rencana Persalinan di Fasyankes', satuan: '%', target: 100, realisasi: 100, keterangan: '15 ibu hamil telah terisi lengkap amanat persalinan di Buku KIA' },
-                { indikator: 'Tindak Lanjut Ibu Hamil Risiko Tinggi (Anemia/KEK)', satuan: '%', target: 100, realisasi: 100, keterangan: '3 bumil Risti telah mendapat TTD, konseling gizi & PMT lokal' }
+                { indikator: 'Pelaksanaan 4 Sesi Pertemuan Berurutan Sesuai KAK', satuan: 'Sesi', target: 4, realisasi: 4, modeBanding: 'gte', keterangan: '100% terlaksana tepat jadwal di Balai Desa' },
+                { indikator: 'Rata-Rata Tingkat Kehadiran Ibu Hamil (Target >= 90%)', satuan: '%', target: 90, realisasi: 93.3, modeBanding: 'gte', keterangan: 'Rata-rata 14 dari 15 sasaran hadir per sesi' },
+                { indikator: 'Peserta Mengalami Peningkatan Pengetahuan (Post-Test >= 80)', satuan: '%', target: 85, realisasi: 92.9, modeBanding: 'gte', keterangan: '13 dari 14 peserta lulus (rata-rata naik +23,9 poin)' },
+                { indikator: 'Kepemilikan Stiker P4K & Rencana Persalinan Fasyankes', satuan: '%', target: 100, realisasi: 100, modeBanding: 'gte', keterangan: 'Seluruh 15 bumil memiliki amanat persalinan lengkap' },
+                { indikator: 'Tindak Lanjut Ibu Hamil Risiko Tinggi (Anemia/KEK)', satuan: '%', target: 100, realisasi: 100, modeBanding: 'gte', keterangan: '3 bumil Risti telah menerima TTD, PMT lokal & pantauan' }
+            ]
+        },
+        eval4DModule: {
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 4.1 Evaluasi Ketepatan Metode, Sasaran, Waktu, Tempat & Pelaksana serta Usulan Perubahan',
+            rows: buildDefaultEval4DRows({
+                metodeRencana: 'Tatap muka kelompok, Lembar Balik, demo menu gizi, senam hamil & Pre/Post-Test',
+                metodeRealisasi: 'Seluruh 4 metode terlaksana penuh; sesi demo menu & senam sangat diminati',
+                metodeKendala: '2 peserta kesulitan membaca tulisan kecil pada leaflet materi',
+                metodeUbah: 'Pertahankan praktik; lengkapi infografis gambar besar & ringkasan audio/video di grup WA',
+                sasaranRencana: '15 ibu hamil Desa Jambesari + pendamping keluarga (suami)',
+                sasaranRealisasi: 'Rata-rata 14 bumil hadir (93,3%), namun kehadiran suami hanya 3 orang (20%)',
+                sasaranKendala: 'Suami bekerja di sawah/ladang pada pagi hari',
+                sasaranUbah: 'Jadwalkan 1 sesi khusus P4K/Suami Siaga pada sore hari atau akhir pekan',
+                waktuRencana: 'Setiap Kamis minggu I–IV Juni pukul 08.30–11.30 WIB',
+                waktuRealisasi: '4 pertemuan tepat tanggal & jam tanpa pergeseran',
+                waktuKendala: 'Jam 08.30–11.30 bentrok dengan jam kerja suami/keluarga',
+                waktuUbah: 'Pertahankan pagi untuk sesi I–III; geser sesi II (P4K) ke sore/Sabtu pada angkatan berikutnya',
+                tempatRencana: 'Balai Desa Jambesari (teduh, luas & mudah dijangkau)',
+                tempatRealisasi: 'Balai Desa bersih, matras senam tersedia, ventilasi baik',
+                tempatKendala: '2 bumil dusun terpencil menempuh jarak 2,5 km',
+                tempatUbah: 'Koordinasikan transportasi kader/ambulan desa bila hujan atau dusun jauh',
+                sdmRencana: '3 petugas Puskesmas (Bidan, Gizi, Promkes) + 2 Kader',
+                sdmRealisasi: '100% tim hadir lengkap bersama alat TD, LiLA & bahan demo',
+                sdmKendala: 'Pengisian kohort & laporan manual memakan waktu pasca sesi',
+                sdmUbah: 'Gunakan formulir rekap digital langsung saat kegiatan berlangsung'
+            })
+        },
+        evalLpLsModule: {
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 4.2 Evaluasi Keterlibatan, Dukungan, Hambatan, Masukan & RTL Lintas Program dan Lintas Sektor',
+            rows: [
+                { unsur: 'Lintas Program: Nutrisionis & Promkes', jenis: 'LP', peranRencana: 'Fasilitasi demo gizi seimbang, skrining LiLA & media KIE', dukunganNyata: 'Hadir penuh 4 sesi, menyediakan resep pangan lokal & PMT KEK', hambatan: 'Jadwal bersamaan dengan Posyandu desa lain di minggu ke-2', masukan: 'Sinkronkan kalender desa pada Lokmin Bulanan H-14', rtlTl: 'Telah disinkronkan pada jadwal RPK Bulan Juli' },
+                { unsur: 'Lintas Program: Laboratorium & Dokter Klaster 2', jenis: 'LP', peranRencana: 'Pemeriksaan Hb/Triple Eliminasi & USG ANC rujukan bumil Risti', dukunganNyata: 'Melayani rujukan cepat 3 bumil anemia/KEK tanpa antre panjang', hambatan: 'Sebagian bumil belum membawa sampel urin saat kunjungan', masukan: 'Berikan edukasi persiapan pemeriksaan lab sebelum rujukan', rtlTl: 'Sudah dibuat pengingat ceklis persiapan ANC di grup WA' },
+                { unsur: 'Lintas Sektor: Pemerintah Desa & TP PKK Jambesari', jenis: 'LS', peranRencana: 'Penyediaan Balai Desa, mobilisasi sasaran & dukungan PMT desa', dukunganNyata: 'Memfasilitasi tempat, sound system & alokasi PMT lokal bumil KEK', hambatan: 'Koordinasi undangan ke suami belum tersampaikan resmi dari RT/RW', masukan: 'Libatkan Ketua RT/RW & Kepala Dusun dalam undangan sesi P4K', rtlTl: 'Disepakati surat undangan resmi desa untuk sesi Suami Siaga' },
+                { unsur: 'Lintas Sektor: Kader Posyandu Desa Jambesari (2 Org)', jenis: 'LS', peranRencana: 'Pendataan, pengingat kehadiran & pendampingan kunjungan rumah', dukunganNyata: 'Aktif menjemput sasaran & mendampingi kunjungan rumah 1 bumil absen', hambatan: '1 peserta bekerja di luar desa saat hari pelaksanaan', masukan: 'Minta jadwal kelas diumumkan di pengajian ibu-ibu desa', rtlTl: 'Kunjungan rumah terlaksana 27 Juni; sosialisasi via majelis taklim dijadwalkan' }
+            ]
+        },
+        smartToolModule: {
+            enabled: true, orientation: 'landscape',
+            toolId: 'T20_UKM_ESENSIAL_PENG',
+            title: 'Tabel 5. Hasil Kalkulasi Instrumen Indikator UKM Esensial Kesehatan Keluarga (T20)',
+            summary: 'Rata-rata capaian indikator kesehatan ibu & balita Desa Jambesari mencapai 95,4% (Memenuhi Target); 100% ibu hamil berisiko teridentifikasi telah masuk kohort pemantauan aktif.',
+            cols: ['No', 'Indikator Kesehatan Keluarga', 'Numerator', 'Denominator', 'Capaian (%)', 'Target (%)', 'Status'],
+            rows: [
+                ['1', 'Kehadiran Rata-Rata Peserta Kelas Ibu Hamil', '14', '15', '93,3%', '>= 90%', 'Tercapai'],
+                ['2', 'Peserta Lulus Post-Test Pengetahuan (>= 80)', '13', '14', '92,9%', '>= 85%', 'Tercapai'],
+                ['3', 'Kepemilikan Stiker P4K & Amanat Persalinan', '15', '15', '100,0%', '100%', 'Tercapai'],
+                ['4', 'Tindak Lanjut Ibu Hamil Risiko Tinggi (Anemia/KEK)', '3', '3', '100,0%', '100%', 'Tercapai']
             ]
         },
         biayaModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 3. Realisasi Penggunaan Anggaran Kegiatan Kelas Ibu Hamil (Dana BOK)',
-            catatan: 'Bukti pengeluaran asli (kuitansi, nota belanja, daftar penerimaan transport, & daftar hadir konsumsi) telah diverifikasi Bendahara BOK UPTD Puskesmas Jambesari.',
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 6. Realisasi Anggaran & Serapan Biaya Kegiatan Kelas Ibu Hamil (Dana BOK)',
+            catatan: 'Seluruh bukti pengeluaran asli (kuitansi, daftar penerimaan transport, daftar hadir konsumsi & foto) telah diverifikasi Bendahara BOK.',
             rows: [
                 { uraian: 'Konsumsi Snack Peserta Ibu Hamil, Kader & Petugas (4 Pertemuan)', sumberDana: 'BOK', pagu: 1200000, realisasi: 1140000, keterangan: 'Realisasi 76 kotak x Rp 15.000 (sesuai daftar hadir)' },
-                { uraian: 'Transport Petugas Fasilitator (3 Petugas x 4 Pertemuan)', sumberDana: 'BOK', pagu: 600000, realisasi: 600000, keterangan: '12 OH x Rp 50.000 sesuai surat tugas & SPPD' },
-                { uraian: 'Penggandaan Lembar Pre/Post-Test, Materi & Stiker P4K', sumberDana: 'BOK', pagu: 150000, realisasi: 150000, keterangan: '15 paket lengkap (nota fotokopi terlampir)' },
-                { uraian: 'Bahan Demonstrasi Menu Gizi Seimbang Ibu Hamil (4 Sesi)', sumberDana: 'BOK', pagu: 200000, realisasi: 200000, keterangan: '4 paket bahan pangan lokal bergizi' }
+                { uraian: 'Transport Petugas Fasilitator (3 Petugas x 4 Pertemuan)', sumberDana: 'BOK', pagu: 600000, realisasi: 600000, keterangan: '12 OH x Rp 50.000 sesuai SPPD & surat tugas' },
+                { uraian: 'Penggandaan Materi, Pre/Post-Test & Stiker P4K', sumberDana: 'BOK', pagu: 150000, realisasi: 150000, keterangan: '15 paket lengkap (nota fotokopi terlampir)' },
+                { uraian: 'Bahan Demonstrasi Menu Gizi Seimbang Ibu Hamil (4 Sesi)', sumberDana: 'BOK', pagu: 200000, realisasi: 200000, keterangan: '4 paket bahan protein hewani lokal' }
             ]
         },
         rtlModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 4. Matriks Analisis Masalah, Rencana Tindak Lanjut (RTL) & Tindak Lanjut (PDCA/PDSA)',
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 7. Matriks Closed-Loop: Analisis Kendala, Akar Masalah (5 Whys), RTL & Realisasi Tindak Lanjut',
             rows: [
-                { masalah: '1 orang ibu hamil tidak hadir pada Pertemuan III–IV', akarMasalah: 'Sasaran bekerja musiman di luar desa saat hari pelaksanaan', rtl: 'Melakukan kunjungan rumah edukasi personal (materi nifas/BBL) & pemeriksaan ANC', pj: 'Bidan Desa Jambesari & Kader', targetWaktu: '28 Juni ' + yr, statusTL: 'Terlaksana (Kunjungan rumah 27 Juni)' },
-                { masalah: 'Ditemukan 2 bumil anemia ringan & 1 bumil KEK (LiLA 22,5 cm)', akarMasalah: 'Asupan protein hewani kurang & kepatuhan minum TTD belum teratur', rtl: 'Pemberian PMT pangan lokal 90 hari, pantauan minum TTD mingguan & cek Hb ulang 1 bulan', pj: 'Nutrisionis & Bidan Desa', targetWaktu: 'Juli – Sep ' + yr, statusTL: 'Berjalan (PMT & kartu pantau aktif)' },
-                { masalah: 'Keterlibatan suami dalam diskusi P4K masih rendah (20%)', akarMasalah: 'Jam pelaksanaan pagi (08.30) berbenturan dengan jam kerja pertanian suami', rtl: 'Menjadwalkan 1 sesi khusus edukasi P4K/Suami Siaga pada sore/akhir pekan di angkatan desa berikutnya', pj: 'PJ Klaster 2 & Promkes', targetWaktu: 'Juli ' + yr, statusTL: 'Masuk revisi RPK Bulan Juli' }
+                { masalah: '1 ibu hamil tidak hadir pada Pertemuan III & IV', akarMasalah: 'Sasaran bekerja musiman luar desa saat hari Kamis pagi', rtl: 'Kunjungan rumah edukasi personal materi nifas/BBL & pemeriksaan ANC', realisasiTL: 'Kunjungan rumah telah dilaksanakan pada 27 Juni ' + yr + ' bersama Kader', pj: 'Bidan Desa Jambesari', targetWaktu: '28 Juni ' + yr, evaluasiTL: 'Tuntas — Ibu memahami tanda bahaya nifas & BBL' },
+                { masalah: 'Ditemukan 2 bumil anemia ringan & 1 bumil KEK (LiLA 22,5 cm)', akarMasalah: 'Asupan protein hewani kurang & kepatuhan minum TTD belum teratur', rtl: 'Pemberian PMT pangan lokal 90 hari, kartu kontrol TTD & cek Hb ulang 1 bln', realisasiTL: 'PMT lokal Dana Desa & pemantauan TTD aktif berjalan sejak 12 Juni ' + yr, pj: 'Nutrisionis & Bidan Desa', targetWaktu: 'Jul – Sep ' + yr, evaluasiTL: 'Berjalan efektif — BB bumil KEK naik +0,8 kg' },
+                { masalah: 'Kehadiran suami pada diskusi P4K rendah (20%)', akarMasalah: 'Jam pelaksanaan 08.30 WIB bentrok dengan jam kerja pertanian', rtl: 'Modifikasi jadwal Sesi II (P4K/Suami Siaga) ke sore/akhir pekan pada angkatan berikutnya + undangan resmi RT/RW', realisasiTL: 'Usulan perubahan metode/jadwal diajukan pada Lokmin Bulanan Juli ' + yr, pj: 'PJ Klaster 2 & Kades', targetWaktu: 'Juli ' + yr, evaluasiTL: 'Masuk revisi RPK Juli ' + yr }
             ]
         },
-        fotoModule: {
-            enabled: true,
-            orientation: 'portrait',
-            cols: '2',
-            judul: 'DOKUMENTASI FOTO PELAKSANAAN KELAS IBU HAMIL DESA JAMBESARI',
-            items: []
-        },
+        fotoModule: { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO PELAKSANAAN KELAS IBU HAMIL DESA JAMBESARI', items: [] },
+        lampiranOptions: { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true },
         lampirans: [
-            {
-                judul: 'NOTULENSI SINGKAT & REKAP UMPAN BALIK PESERTA KELAS IBU HAMIL',
-                intro: 'Ringkasan jalannya diskusi dan umpan balik sasaran pada Pertemuan I s.d. IV Kelas Ibu Hamil Desa Jambesari Tahun ' + yr + '.',
-                orientation: 'portrait',
-                tables: [
-                    {
-                        judul: 'Tabel Lampiran 1. Ringkasan Notulensi & Umpan Balik Peserta',
-                        cols: ['No', 'Hari / Tanggal', 'Pokok Bahasan & Diskusi', 'Umpan Balik / Masukan Peserta', 'Tindak Lanjut Fasilitator'],
-                        rows: [
-                            ['1', 'Kamis, 4 Juni ' + yr, 'Pembukaan, Pre-Test, tanda bahaya kehamilan & anemia', 'Peserta menanyakan cara mengatasi mual saat minum TTD', 'Edukasi konsumsi TTD malam hari dengan air putih/jeruk, hindari teh/kopi'],
-                            ['2', 'Kamis, 11 Juni ' + yr, 'Persiapan P4K, tabulin, calon donor darah & demo gizi', 'Peserta menyukai demo olahan telur-ikan lokal murah', 'Dibagikan lembar resep menu ibu hamil dari Nutrisionis'],
-                            ['3', 'Kamis, 18 Juni ' + yr, 'Perawatan nifas, IMD, ASI Eksklusif & tanda bahaya BBL', 'Peserta meminta sesi singkat khusus untuk suami/keluarga', 'Dijadwalkan sesi Suami Siaga pada angkatan berikutnya'],
-                            ['4', 'Kamis, 25 Juni ' + yr, 'Senam ibu hamil terpandu, Post-Test & penutupan', 'Peserta merasa lebih tenang & paham jadwal kontrol K6', 'Disepakati grup WA pemantauan kehamilan bersama Bidan Desa']
-                        ]
-                    }
-                ],
-                outro: 'Daftar hadir asli bermaterai/tanda tangan basah peserta serta lembar jawaban Pre/Post-Test disimpan pada bundel arsip Klaster 2.'
-            }
+            createTaggedLampiran('notulensi', metaInfo),
+            createTaggedLampiran('daftar_hadir', metaInfo),
+            createTaggedLampiran('umpan_balik', metaInfo),
+            createTaggedLampiran('smart_tool', metaInfo)
         ]
     };
 }
 
 function buildPresetLapKegLokminLS() {
     var yr = getDefaultYear();
-    return {
-        catalogId: 'LAP-K1-19',
+    var metaInfo = {
         judul: 'PELAKSANAAN LOKAKARYA MINI (LOKMIN) TRIWULANAN LINTAS SEKTOR TRIWULAN II TAHUN ' + yr,
-        subjudul: 'Klaster 1 Manajemen — Penguatan Koordinasi Lintas Sektor & Dukungan SPM/ILP/CKG',
-        noAcuan: '400.7/018/430.9.3.15/' + yr,
-        kodeEP: 'Bab I — Standar 1.6, Kriteria 1.6.2 (EP a, b, c)',
-        kodeRDOWS: 'D, W',
-        periodePelaksanaan: 'Rabu, 17 Juni ' + yr + ' (Pukul 09.00 – 12.30 WIB)',
+        periodePelaksanaan: 'Rabu, 17 Juni ' + yr + ' (09.00 – 12.30 WIB)',
         lokasi: 'Pendopo Kecamatan Jambesari Darussholah',
+        namaPenyusun: 'Anwar Hidayat, Amd.Kep'
+    };
+    return {
+        catalogId: 'LAP-021',
+        judul: metaInfo.judul,
+        subjudul: 'Klaster 1 Manajemen — Harmonisasi Dukungan Lintas Sektor (SPM, PPN, ILP & CKG)',
+        noAcuan: '400.7/018/430.9.3.15/' + yr,
+        kodeEP: 'Bab I — Standar 1.6, Kriteria 1.6.2 (EP a, b, c) • Pendukung Bab II (2.3.1, 2.5.2) & Bab IV',
+        kodeRDOWS: 'D, W',
+        periodePelaksanaan: metaInfo.periodePelaksanaan,
+        lokasi: metaInfo.lokasi,
         klaster: 'Klaster 1 Manajemen',
         sumberDana: 'BOK UPTD Puskesmas Jambesari',
         penyusun: 'Tim Manajemen & Sekretariat Lokmin Puskesmas',
-        jabatanPenyusun: 'Kepala Sub Bagian Tata Usaha / PJ Klaster 1',
-        alurTanggungJawab: 'Sekretariat Lokmin -> Verifikasi Kasubbag TU -> Pengesahan Kepala Puskesmas -> Distribusi Notulensi & Kesepakatan ke Camat, 9 Kepala Desa, KUA, Korwil Pendidikan & Dinkes.',
-        caraIsiHitung: '1. Evaluasi terlebih dahulu % Realisasi Kesepakatan Lokmin Triwulan I = (Selesai / Total Kesepakatan) x 100%. 2. Dokumentasikan komitmen dukungan konkret lintas sektor untuk 3 bulan mendatang (Triwulan III). 3. Lampirkan UDNF lengkap.',
+        jabatanPenyusun: 'Kasubbag TU / PJ Klaster 1',
+        alurTanggungJawab: 'Sekretariat Lokmin -> Verifikasi Kasubbag TU -> Pengesahan Kepala Puskesmas & Mengetahui Camat -> Distribusi ke 9 Kepala Desa, KUA, Dikbud & Tembusan Dinkes.',
+        caraIsiHitung: '1. % Kehadiran LS = (Undangan LS Hadir / Total Undangan) x 100%. 2. % Realisasi Komitmen TW Lalu = (Komitmen Tuntas / Total Komitmen Lalu) x 100%.',
         buktiD: [
-            { text: 'Undangan resmi Lokmin Lintas Sektor (ditandatangani Camat/Kapus)', checked: true },
-            { text: 'Daftar hadir peserta lintas sektor & lintas program (42 dari 45 undangan)', checked: true },
-            { text: 'Notulensi pembahasan capaian PKP, CKG, Stunting, TB & hambatan lapangan', checked: true },
-            { text: 'Matriks kesepakatan dukungan lintas sektor Triwulan III bertandatangan', checked: true },
-            { text: 'Dokumentasi foto pelaksanaan & bukti pertanggungjawaban dana BOK', checked: true }
+            { text: 'Undangan resmi Lokmin Triwulanan Lintas Sektor', checked: true },
+            { text: 'Daftar hadir 42 peserta lintas sektor & lintas program', checked: true },
+            { text: 'Notulensi pembahasan masalah wilayah (CKG, Stunting, TB, STBM) & evaluasi TW I', checked: true },
+            { text: 'Lembar kesepakatan dukungan konkret lintas sektor TW III bertandatangan', checked: true },
+            { text: 'Dokumentasi foto pelaksanaan & SPJ dana BOK', checked: true }
         ],
         ringkasan: {
-            dasar: 'Dilaksanakan sesuai jadwal RPK Triwulan II Tahun ' + yr + ' dan pemenuhan Standar Akreditasi Bab I Kriteria 1.6.2 untuk harmonisasi dukungan lintas sektor terhadap pencapaian SPM, CKG, dan Program Prioritas Nasional.',
-            pelaksanaan: 'Terlaksana pada Rabu, 17 Juni ' + yr + ' pukul 09.00–12.30 WIB di Pendopo Kecamatan Jambesari Darussholah dipimpin Camat bersama Kepala Puskesmas serta dihadiri 9 Kepala Desa, TP PKK, Korwil Pendidikan, KUA, Danramil, Kapolsek, dan seluruh PJ Klaster.',
-            sasaran: 'Target 45 peserta undangan; hadir 42 peserta (93,3%) mewakili seluruh unsur lintas sektor tingkat kecamatan dan desa.',
-            hasil: '85,7% (6 dari 7) kesepakatan Lokmin Triwulan I terlaksana; disepakati 5 rencana kerja dukungan lintas sektor Triwulan III meliputi mobilisasi sasaran CKG desa, percepatan ODF/STBM, pendanaan PMT lokal Dana Desa, skrining anemia remaja putri sekolah, dan pelacakan terduga TBC.',
-            kendala: 'Cakupan kehadiran usia produktif dan lansia pada skrining Cek Kesehatan Gratis (CKG) di 3 desa masih di bawah 55%; pelaporan data catin dari sebagian modin/desa belum terintegrasi H-14 sebelum akad.',
-            rtl: 'Penerbitan surat edaran Camat untuk gerakan hari CKG desa terintegrasi Posyandu Siklus Hidup; penandatanganan alur rujukan skrining catin bersama KUA Kecamatan; evaluasi progres setiap bulan melalui grup koordinasi desa.',
-            biaya: 'Total realisasi Rp 2.250.000 dari pagu Rp 2.400.000 (serapan 93,8%) bersumber dari Dana BOK Tahun Anggaran ' + yr + '.'
+            dasar: 'Dilaksanakan berdasar PMK 44/2016, PMK 19/2024 (ILP), RPK Triwulan II ' + yr + ' & KMK 165/2023 Kriteria 1.6.2.',
+            pelaksanaan: 'Terlaksana 17 Juni ' + yr + ' di Pendopo Kecamatan dipimpin Camat bersama Kepala Puskesmas dihadiri 9 Kades, TP PKK, Korwil Dikbud, KUA, Danramil, Kapolsek & PJ Klaster.',
+            sasaran: 'Hadir 42 dari 45 undangan (93,3%) mewakili 100% desa & sektor kunci kecamatan.',
+            hasil: '85,7% (6/7) komitmen TW I terlaksana; disepakati 5 dukungan konkret TW III (mobilisasi CKG desa, PMT Dana Desa, TTD sekolah, skrining Catin H-14 KUA, & IK TBC).',
+            kendala: 'Cakupan CKG usia dewasa di 3 desa masih <55%; 2 desa mewakilkan kehadiran kepada staf non-pengambil keputusan.',
+            rtl: 'Surat Edaran Camat tentang gerakan CKG desa diterbitkan 22 Juni; advokasi langsung ke 2 Kades & rapat teknis alur Catin bersama KUA.',
+            biaya: 'Realisasi Rp 2.250.000 dari pagu Rp 2.400.000 (serapan 93,8%) Dana BOK.'
         },
         sections: [
+            { judul: 'PENDAHULUAN', intro: 'Lokakarya Mini (Lokmin) Triwulanan Lintas Sektor merupakan forum koordinasi strategis tingkat kecamatan untuk menyelaraskan dukungan pembangunan berwawasan kesehatan sesuai PMK 44/2016 dan KMK 165/2023 Kriteria 1.6.2.', orientation: 'portrait', role: 'normal', tables: [], subs: [] },
             {
-                judul: 'PENDAHULUAN',
-                intro: 'Lokakarya Mini (Lokmin) Triwulanan Lintas Sektor merupakan forum strategis komunikasi, koordinasi, dan penggalangan komitmen pembangunan berwawasan kesehatan di tingkat Kecamatan Jambesari Darussholah. Sesuai KMK HK.01.07/MENKES/165/2023 Bab I Kriteria 1.6.2, forum ini memantau peran lintas sektor dalam pelaksanaan pelayanan kesehatan serta menyepakati dukungan konkret untuk 3 bulan mendatang.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
+                judul: 'PELAKSANAAN DAN KESEPAKATAN DUKUNGAN LINTAS SEKTOR',
+                intro: 'Rapat mengevaluasi komitmen Triwulan I dan menyepakati 5 dukungan konkret Triwulan III berbasis peta capaian per desa:',
+                orientation: 'landscape', role: 'normal',
+                tables: [{
+                    judul: 'Tabel 1. Evaluasi Komitmen Lalu, Masalah Wilayah & Kesepakatan Dukungan Lintas Sektor TW III',
+                    cols: ['No', 'Unsur Lintas Sektor', 'Permasalahan Wilayah', 'Dukungan Konkret Disepakati (3 Bln)', 'PJ Sektor', 'Target Waktu', 'Status TW I'],
+                    rows: [
+                        ['1', 'Camat & 9 Kepala Desa', 'Cakupan CKG dewasa di 3 desa < 55%', 'SE Camat & mobilisasi warga via RT/RW saat Posyandu Siklus Hidup', 'Camat & 9 Kades', 'Jul–Sep ' + yr, 'Prioritas Baru'],
+                        ['2', 'Kepala Desa & TP PKK', '18 balita weight faltering & 6 bumil KEK', 'Sinergi anggaran PMT lokal Dana Desa & kader pendamping', 'Kades & PKK', 'Jul–Sep ' + yr, 'Tercapai (85%)'],
+                        ['3', 'Korwil Dikbud & 12 Sekolah', 'Kepatuhan TTD rematri di 4 sekolah < 75%', 'Hari minum TTD serentak tiap Jumat diawasi Guru UKS', 'Korwil & Kepsek', 'Agt–Sep ' + yr, 'Tercapai (8/12)'],
+                        ['4', 'KUA Kecamatan', 'Catin datang skrining mendadak < H-3 akad', 'Syarat surat keterangan skrining Catin H-14 sebelum berkas lengkap', 'Kepala KUA', 'Mulai Juli ' + yr, 'Dalam Perbaikan'],
+                        ['5', 'Kader & Babinsa/Bhabinkamtibmas', 'Penemuan terduga TB baru 68%', 'Dukungan investigasi kontak serumah & edukasi bebas stigma', 'PJ Klaster 4 & Desa', 'Jul–Sep ' + yr, 'Berjalan (70%)']
+                    ]
+                }],
                 subs: []
             },
-            {
-                judul: 'PELAKSANAAN & POKOK PEMBAHASAN LOKMIN LINTAS SEKTOR',
-                intro: 'Pertemuan membahas 4 agenda utama: (1) Evaluasi tindak lanjut kesepakatan Lokmin Triwulan I, (2) Paparan capaian PKP, SPM, PPN (Stunting, AKI/AKB, Imunisasi, TB, PTM) & Program CKG Semester I, (3) Diskusi hambatan lapangan per desa, dan (4) Penetapan kesepakatan dukungan lintas sektor Triwulan III.',
-                orientation: 'landscape',
-                role: 'normal',
-                tables: [
-                    {
-                        judul: 'Tabel 1. Pembahasan Permasalahan, Kesepakatan Dukungan Lintas Sektor & Tindak Lanjut',
-                        cols: ['No', 'Klaster / Sektor Terkait', 'Permasalahan & Hambatan Dibahas', 'Rekomendasi / Dukungan Disepakati', 'Penanggung Jawab', 'Target Waktu', 'Status TL Triwulan I'],
-                        rows: [
-                            ['1', 'Camat & 9 Kepala Desa (Klaster 3/CKG)', 'Cakupan CKG usia produktif & lansia di 3 desa masih < 55%', 'Surat edaran Camat & mobilisasi warga via RT/RW saat Posyandu Siklus Hidup', 'Camat, Kades & PJ CKG', 'Jul – Sep ' + yr, 'Baru (Skala Prioritas)'],
-                            ['2', 'Kepala Desa & TP PKK (Klaster 2/Stunting)', 'Masih ada 18 balita weight faltering & 6 bumil KEK', 'Sinergi anggaran PMT lokal Dana Desa & pemantauan kader pendamping', '9 Kades, TP PKK & Gizi', 'Jul – Sep ' + yr, 'Berjalan (85% Desa)'],
-                            ['3', 'Korwil Pendidikan & 12 Sekolah (Klaster 2)', 'Kepatuhan konsumsi TTD remaja putri di 4 sekolah < 75%', 'Penetapan hari minum TTD serentak tiap Jumat & pengawasan Guru UKS', 'Korwil Dikbud & PJ UKS', 'Agt – Sep ' + yr, 'Tercapai (8/12 Sekolah)'],
-                            ['4', 'KUA Kecamatan (Klaster 2/Catin)', 'Sebagian calon pengantin datang skrining < H-3 akad', 'KUA mensyaratkan surat keterangan skrining CKG/Kespro H-14 sebelum berkas lengkap', 'Kepala KUA & Bidkor', 'Mulai Juli ' + yr, 'Dalam Perbaikan'],
-                            ['5', 'Kader Desa & Babinsa/Bhabinkamtibmas (Klaster 4)', 'Penemuan terduga TBC aktif masih 68% dari target semester', 'Dukungan investigasi kontak serumah & edukasi etika batuk/bebas stigma di desa', 'PJ Klaster 4 & Desa', 'Jul – Sep ' + yr, 'Berjalan (70%)']
-                        ]
-                    }
-                ],
-                subs: []
-            },
-            {
-                judul: 'CAPAIAN INDIKATOR PELAKSANAAN KEGIATAN',
-                intro: 'Rekapitulasi ketercapaian indikator pelaksanaan Lokakarya Mini Triwulan II disajikan sebagai berikut:',
-                orientation: 'landscape',
-                role: 'capaian',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'REALISASI ANGGARAN KEGIATAN',
-                intro: 'Rincian realisasi pembiayaan Lokakarya Mini Lintas Sektor Triwulan II bersumber dari Dana BOK:',
-                orientation: 'landscape',
-                role: 'biaya',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'ANALISIS HAMBATAN DAN RENCANA TINDAK LANJUT (RTL)',
-                intro: 'Tindak lanjut atas kesepakatan lintas sektor dipantau secara berkala melalui matriks PDCA berikut:',
-                orientation: 'landscape',
-                role: 'rtl',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'PENUTUP',
-                intro: 'Seluruh rekomendasi dan komitmen lintas sektor yang disepakati pada Lokakarya Mini Triwulan II ini menjadi bahan acuan penyelarasan RPK Triwulan III Tahun ' + yr + ' dan akan dievaluasi kembali pada Lokakarya Mini Triwulan III mendatang.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
-            }
+            { judul: 'CAPAIAN INDIKATOR PELAKSANAAN LOKMIN', intro: 'Rekapitulasi target vs realisasi pelaksanaan Lokmin Triwulan II:', orientation: 'landscape', role: 'capaian', tables: [], subs: [] },
+            { judul: 'EVALUASI KETEPATAN (4+1 DIMENSI) DAN KETERLIBATAN LP/LS', intro: 'Evaluasi efektivitas forum Lokmin serta dukungan dan hambatan unsur LP/LS:', orientation: 'landscape', role: 'eval4d', tables: [], subs: [] },
+            { judul: 'HASIL ANALISIS INSTRUMEN TEKNIS (SMART TOOL T17)', intro: 'Rekap evaluasi realisasi kesepakatan Lokmin (T17_PKP_AUDIT_RTM_TPCB):', orientation: 'landscape', role: 'smarttool', tables: [], subs: [] },
+            { judul: 'REALISASI ANGGARAN KEGIATAN', intro: 'Pertanggungjawaban biaya Lokmin Lintas Sektor Triwulan II (Dana BOK):', orientation: 'landscape', role: 'biaya', tables: [], subs: [] },
+            { judul: 'ANALISIS HAMBATAN, RTL DAN TINDAK LANJUT (PDCA)', intro: 'Tindak lanjut atas hambatan koordinasi lintas sektor:', orientation: 'landscape', role: 'rtl', tables: [], subs: [] },
+            { judul: 'PENUTUP', intro: 'Seluruh 5 komitmen lintas sektor yang disepakati menjadi acuan pelaksanaan Triwulan III dan akan dievaluasi kembali pada Lokmin Triwulan III Tahun ' + yr + '.', orientation: 'portrait', role: 'normal', tables: [], subs: [] }
         ],
         capaianModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 2. Capaian Indikator Pelaksanaan Lokakarya Mini Lintas Sektor Triwulan II',
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 2. Capaian Indikator Pelaksanaan Lokmin Lintas Sektor Triwulan II',
             rows: [
-                { indikator: 'Tingkat Kehadiran Undangan Lintas Sektor & Lintas Program', satuan: '%', target: 90, realisasi: 93.3, keterangan: '42 dari 45 undangan hadir penuh' },
-                { indikator: 'Realisasi Tindak Lanjut Kesepakatan Lokmin Triwulan I', satuan: '%', target: 85, realisasi: 85.7, keterangan: '6 dari 7 poin kesepakatan TW I telah tuntas' },
-                { indikator: 'Keterwakilan Desa Wilayah Kerja (9 Desa)', satuan: 'Desa', target: 9, realisasi: 9, keterangan: '100% desa hadir (Kepala Desa / Sekretaris Desa)' },
-                { indikator: 'Terumuskannya Komitmen Tertulis Dukungan Lintas Sektor TW III', satuan: 'Poin', target: 5, realisasi: 5, keterangan: '5 kesepakatan konkret ditandatangani bersama' }
+                { indikator: 'Tingkat Kehadiran Undangan LP & LS', satuan: '%', target: 90, realisasi: 93.3, modeBanding: 'gte', keterangan: '42 dari 45 undangan hadir' },
+                { indikator: 'Realisasi Tindak Lanjut Kesepakatan Lokmin TW I', satuan: '%', target: 85, realisasi: 85.7, modeBanding: 'gte', keterangan: '6 dari 7 poin tuntas' },
+                { indikator: 'Keterwakilan Desa Wilayah Kerja (9 Desa)', satuan: 'Desa', target: 9, realisasi: 9, modeBanding: 'gte', keterangan: '100% desa hadir' }
             ]
         },
-        biayaModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 3. Realisasi Anggaran Lokakarya Mini Lintas Sektor Triwulan II',
-            catatan: 'SPJ lengkap beserta tanda terima konsumsi, penggandaan materi, dan daftar hadir telah diserahkan ke Bendahara BOK.',
+        eval4DModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 4.1 Evaluasi Ketepatan 4+1 Dimensi Pelaksanaan Lokmin LS', rows: buildDefaultEval4DRows({ metodeRencana: 'Paparan peta kinerja per desa & penandatanganan kesepakatan', metodeRealisasi: 'Diskusi hidup karena data disajikan per desa', sasaranKendala: '2 Kades diwakili staf kasi kesra', sasaranUbah: 'Konfirmasi kehadiran Kades langsung oleh Camat H-5' }) },
+        evalLpLsModule: {
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 4.2 Evaluasi Dukungan, Hambatan & Masukan Lintas Program dan Lintas Sektor',
             rows: [
-                { uraian: 'Konsumsi Snack & Makan Siang Peserta Lokmin LS (45 Org)', sumberDana: 'BOK', pagu: 2250000, realisasi: 2100000, keterangan: 'Realisasi 42 peserta x Rp 50.000' },
-                { uraian: 'Penggandaan Bahan Paparan PKP/CKG & Lembar Kesepakatan', sumberDana: 'BOK', pagu: 150000, realisasi: 150000, keterangan: '1 paket penggandaan & ATK rapat' }
+                { unsur: 'Kecamatan Jambesari Darussholah (Camat)', jenis: 'LS', peranRencana: 'Memimpin forum & menerbitkan surat penguatan ke desa', dukunganNyata: 'Memimpin penuh rapat & menerbitkan SE Gerakan CKG Desa', hambatan: 'Jadwal kecamatan padat menjelang Musrenbang', masukan: 'Jadwal Lokmin TW III ditetapkan sejak akhir rapat', rtlTl: 'Tanggal Lokmin TW III disepakati 16 September ' + yr },
+                { unsur: '9 Pemerintah Desa & KUA Kecamatan', jenis: 'LS', peranRencana: 'Komitmen PMT Dana Desa, mobilisasi CKG & skrining Catin', dukunganNyata: '7 Kades hadir langsung & KUA sepakat alur H-14 Catin', hambatan: '2 Kades berhalangan hadir', masukan: 'Minta laporan ringkas by-desa dikirim H-3 sebelum rapat', rtlTl: 'Advokasi langsung ke 2 Kades selesai 24 Juni ' + yr }
             ]
         },
-        rtlModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 4. Matriks Analisis Hambatan & Rencana Tindak Lanjut Kesepakatan Lintas Sektor',
-            rows: [
-                { masalah: 'Partisipasi warga usia produktif pada CKG di 3 desa masih < 55%', akarMasalah: 'Sosialisasi jadwal CKG belum masif hingga tingkat RT/RW dan warga bekerja pagi hari', rtl: 'Distribusi Surat Edaran Camat & pembukaan jadwal CKG jemput bola di balai desa/Posyandu', pj: 'PJ CKG & 3 Kepala Desa', targetWaktu: 'Juli ' + yr, statusTL: 'Surat edaran diterbitkan 22 Juni' },
-                { masalah: 'Alur skrining Catin ke Puskesmas belum seragam H-14', akarMasalah: 'Belum ada kesepakatan tertulis teknis verifikasi berkas antara KUA dan desa', rtl: 'Rapat teknis tindak lanjut bersama Kepala KUA & sosialisasi ke seluruh modin desa', pj: 'PJ Klaster 2 & KUA', targetWaktu: '10 Juli ' + yr, statusTL: 'Dijadwalkan dalam RPK Juli' }
-            ]
-        },
+        smartToolModule: { enabled: true, orientation: 'landscape', toolId: 'T17_PKP_AUDIT_RTM_TPCB', title: 'Tabel 5. Evaluasi Realisasi Kesepakatan Lokmin & Progres Lintas Sektor (T17)', summary: 'Realisasi komitmen lintas sektor TW I mencapai 85,7% (6 dari 7 kesepakatan tuntas).', cols: ['No', 'Aspek Evaluasi', 'Target', 'Realisasi', 'Capaian (%)', 'Status'], rows: [['1', 'Kesepakatan Lokmin TW I Tuntas', '7', '6', '85,7%', 'Tercapai'], ['2', 'Keterwakilan Sektor Kunci Kecamatan', '9', '9', '100,0%', 'Tercapai']] },
+        biayaModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 6. Realisasi Anggaran Lokmin Lintas Sektor TW II', catatan: 'SPJ lengkap terverifikasi Bendahara BOK.', rows: [{ uraian: 'Konsumsi Snack & Makan Siang Peserta (45 Org)', sumberDana: 'BOK', pagu: 2250000, realisasi: 2100000, keterangan: '42 peserta hadir x Rp 50.000' }, { uraian: 'Penggandaan Bahan Paparan & Lembar Kesepakatan', sumberDana: 'BOK', pagu: 150000, realisasi: 150000, keterangan: 'Nota fotokopi & ATK terlampir' }] },
+        rtlModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 7. Matriks Analisis Masalah, RTL & Realisasi Tindak Lanjut Lokmin LS', rows: [{ masalah: 'Partisipasi CKG usia dewasa di 3 desa masih < 55%', akarMasalah: 'Belum ada surat penggerak desa & warga bekerja pagi', rtl: 'Terbitkan SE Camat & jadwal CKG jemput bola akhir pekan', realisasiTL: 'SE Camat diterbitkan 22 Juni & jadwal jemput bola disusun', pj: 'PJ CKG & 3 Kades', targetWaktu: 'Juli ' + yr, evaluasiTL: 'Siap eksekusi Juli ' + yr }] },
         fotoModule: { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO LOKAKARYA MINI LINTAS SEKTOR TRIWULAN II', items: [] },
-        lampirans: []
+        lampiranOptions: { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true },
+        lampirans: [createTaggedLampiran('notulensi', metaInfo), createTaggedLampiran('daftar_hadir', metaInfo), createTaggedLampiran('umpan_balik', metaInfo), createTaggedLampiran('smart_tool', metaInfo)]
     };
 }
 
 function buildPresetLapProgCKG() {
     var yr = getDefaultYear();
+    var metaInfo = {
+        judul: 'PROGRAM CEK KESEHATAN GRATIS (CKG — PENGGANTI PIS-PK) & INTERVENSI LANJUT WILAYAH SEMESTER I TAHUN ' + yr,
+        periodePelaksanaan: 'Januari s.d. Juni ' + yr + ' (Semester I)',
+        lokasi: 'UPTD Puskesmas Jambesari, 9 Pustu, 12 Sekolah & 45 Posyandu Siklus Hidup',
+        namaPenyusun: 'Anwar Hidayat, Amd.Kep'
+    };
     return {
-        catalogId: 'LAP-CKG-01',
-        judul: 'PROGRAM CEK KESEHATAN GRATIS (CKG) & INTERVENSI LANJUT TERINTEGRASI WILAYAH SEMESTER I TAHUN ' + yr,
-        subjudul: 'Integrasi Layanan Primer (ILP) — Transformasi Standar 2.5 (Pengganti PIS-PK)',
+        catalogId: 'LAP-030',
+        judul: metaInfo.judul,
+        subjudul: 'Klaster 3 & Lintas Klaster ILP — Transformasi Standar 2.5 (PIS-PK Dihapus, Digantikan CKG)',
         noAcuan: '400.7/005/430.9.3.15/' + yr,
         kodeEP: 'Bab II — Standar 2.5, Kriteria 2.5.1–2.5.2 (Transformasi CKG Pengganti PIS-PK)',
         kodeRDOWS: 'D, W',
-        periodePelaksanaan: 'Januari s.d. Juni ' + yr + ' (Semester I)',
-        lokasi: 'UPTD Puskesmas Jambesari, 9 Pustu & 45 Posyandu Siklus Hidup (9 Desa)',
-        klaster: 'Lintas Klaster ILP (Klaster 2, 3, 4 & Laboratorium)',
+        periodePelaksanaan: metaInfo.periodePelaksanaan,
+        lokasi: metaInfo.lokasi,
+        klaster: 'Klaster 3 & Lintas Klaster ILP (Klaster 2, 3, 4 & Lab)',
         sumberDana: 'BOK & BLUD UPTD Puskesmas Jambesari',
         penyusun: 'Tim Pelaksana Program Cek Kesehatan Gratis (CKG)',
         jabatanPenyusun: 'Koordinator Program CKG / PJ Klaster 3',
-        alurTanggungJawab: 'Tim CKG Klaster 2-3-4 & Lab -> Kompilasi Koordinator CKG -> Pembahasan Lokmin Bulanan/Triwulanan -> Pengesahan Kepala Puskesmas -> Pelaporan Dinkes Kab. Bondowoso & Portal ASIK/SatuSehat.',
-        caraIsiHitung: '1. Program PIS-PK telah dihapus dan digantikan CKG berbasis siklus hidup. 2. Cakupan CKG (%) = (Jumlah Penduduk Diperiksa CKG / Target Sasaran Siklus Hidup) x 100%. 3. % Intervensi Lanjut = (Sasaran Berisiko Ditindaklanjuti / Total Temuan Berisiko) x 100%.',
+        alurTanggungJawab: 'Tim CKG Klaster 2-4 & Lab -> Koordinator CKG -> Lokmin Bulanan/Triwulanan -> Pengesahan Kepala Puskesmas -> Pelaporan Dinkes & ASIK/SatuSehat.',
+        caraIsiHitung: 'PIS-PK tidak digunakan lagi; gunakan Smart Tool T19_CKG_WILAYAH: Cakupan CKG (%) = (Diperiksa CKG / Sasaran) x 100%; % Intervensi Lanjut = (Sasaran Berisiko Ditindaklanjuti / Total Temuan Berisiko) x 100%.',
         buktiD: [
-            { text: 'Rekap capaian skrining CKG per kelompok siklus hidup & desa (ekspor ASIK/SatuSehat)', checked: true },
-            { text: 'Pemetaan masalah & faktor risiko hasil CKG tingkat wilayah/9 desa', checked: true },
-            { text: 'Notulensi pembahasan pemetaan CKG & rencana intervensi lanjut pada Lokmin LP/LS', checked: true },
-            { text: 'Rekap pelaksanaan intervensi lanjut (rujukan UKP/Pandu PTM/kunjungan rumah) & update data', checked: true },
+            { text: 'Rekap capaian skrining CKG 5 siklus hidup & 9 desa (ekspor ASIK/SatuSehat)', checked: true },
+            { text: 'Peta masalah & faktor risiko hasil CKG tingkat desa/wilayah', checked: true },
+            { text: 'UDNF pembahasan pemetaan CKG & rencana intervensi lanjut di Lokmin LP/LS', checked: true },
+            { text: 'Rekap pelaksanaan intervensi lanjut UKM/UKP/Kunjungan Rumah & update ASIK', checked: true },
             { text: 'Dokumentasi foto layanan CKG dalam gedung & jemput bola desa', checked: true }
         ],
         ringkasan: {
-            dasar: 'Menindaklanjuti transformasi kebijakan Kemenkes RI bahwa Program PIS-PK telah dihapus dan digantikan oleh Program Cek Kesehatan Gratis (CKG) berbasis siklus hidup (ILP), laporan ini memenuhi kebutuhan bukti pemetaan wilayah dan intervensi lanjut pada Standar 2.5 KMK 165/2023.',
-            pelaksanaan: 'Dilaksanakan harian di ruang layanan Klaster 2, 3, 4 dan Laboratorium UPTD Puskesmas Jambesari serta pelayanan luar gedung pada 9 Pustu, 12 sekolah, dan 45 Posyandu Siklus Hidup sepanjang Januari–Juni ' + yr + '.',
-            sasaran: 'Total target sasaran Semester I sebanyak 7.500 penduduk lintas siklus hidup; realisasi terperiksa CKG sebanyak 5.790 penduduk (77,2%) dan seluruhnya terinput pada aplikasi ASIK/SatuSehat.',
-            hasil: 'Ditemukan faktor risiko dominan berupa Hipertensi/Pra-Hipertensi (18,4% pada dewasa/lansia), Obesitas Sentral (21,6%), Gula Darah tinggi/DM (8,9%), Anemia remaja putri (14,2%), serta risiko gangguan pertumbuhan balita (6,8%). Sebanyak 91,5% sasaran berisiko telah menerima intervensi lanjut terintegrasi UKP & UKM.',
-            kendala: 'Cakupan CKG kelompok usia dewasa laki-laki (18–59 tahun) baru mencapai 64,2% karena keterbatasan waktu datang pada jam kerja; sebagian warga belum mengaktifkan aplikasi SatuSehat Mobile saat pendaftaran.',
-            rtl: 'Pembukaan loket bantu pendaftaran CKG manual-ke-ASIK oleh kader desa; penyelenggaraan CKG jemput bola di tempat kerja/balai desa akhir pekan pada 3 desa berkinerja rendah; penguatan tindak lanjut Pandu PTM & kunjungan rumah kader Pustu.',
-            biaya: 'Total realisasi Rp 8.450.000 dari pagu Rp 9.200.000 (serapan 91,8%) bersumber dari BOK & BLUD untuk BMHP/reagen skrining (stik gula darah, kolesterol, Hb) dan operasional tim jemput bola.'
+            dasar: 'Menindaklanjuti penghapusan PIS-PK yang digantikan Program Cek Kesehatan Gratis (CKG) berbasis siklus hidup ILP (UU 17/2023, PMK 19/2024 & Transformasi Standar 2.5 KMK 165/2023).',
+            pelaksanaan: 'Dilaksanakan harian di Puskesmas/Pustu serta luar gedung pada 12 sekolah & 45 Posyandu Siklus Hidup sepanjang Januari–Juni ' + yr + '.',
+            sasaran: 'Target 7.500 penduduk lintas 5 siklus hidup; realisasi terperiksa CKG 5.790 penduduk (77,2%), 100% terentri ASIK/SatuSehat.',
+            hasil: 'Faktor risiko dominan: Obesitas Sentral (21,6%), Hipertensi/Pra-HT (18,4%), Anemia rematri (14,2%), Gula Darah/DM (8,9%), & risiko pertumbuhan balita (6,8%). Sebanyak 91,5% sasaran berisiko telah menerima intervensi lanjut.',
+            kendala: 'Cakupan CKG usia dewasa laki-laki (18–59 thn) baru 64,2% karena bentrok jam kerja; kendala pendaftaran SatuSehat Mobile pada warga lansia.',
+            rtl: 'Loket bantu pendaftaran manual-ke-ASIK telah aktif; CKG jemput bola akhir pekan/tempat kerja di 3 desa terendah dijadwalkan mulai Juli; daftar by-name kontrol PTM diserahkan ke 9 Pustu.',
+            biaya: 'Realisasi Rp 8.450.000 dari pagu Rp 9.200.000 (serapan 91,8%) bersumber dari BLUD (BMHP stik) & BOK (transport tim jemput bola).'
         },
         sections: [
             {
                 judul: 'PENDAHULUAN',
-                intro: 'Sejalan dengan agenda Transformasi Layanan Primer dan Integrasi Layanan Primer (ILP), Kementerian Kesehatan telah menghapus skema pendataan PIS-PK dan menggantikannya dengan Program Cek Kesehatan Gratis (CKG) yang menjangkau seluruh kelompok siklus hidup secara proaktif. Melalui CKG, Puskesmas memetakan status kesehatan dan faktor risiko masyarakat di wilayah kerja secara real-time melalui aplikasi ASIK/SatuSehat untuk segera ditindaklanjuti secara terintegrasi antara UKM dan UKP.\n\nLaporan Semester I Tahun ' + yr + ' ini menyajikan capaian skrining CKG pada 5 kelompok siklus hidup, pemetaan masalah kesehatan wilayah Kecamatan Jambesari Darussholah, realisasi intervensi lanjut lintas klaster, serta rencana perbaikan Semester II.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
+                intro: 'Sejalan dengan Transformasi Layanan Primer, skema pendataan PIS-PK telah dihapus dan digantikan oleh Program Cek Kesehatan Gratis (CKG) berbasis 5 siklus hidup Integrasi Layanan Primer (ILP). Laporan Semester I Tahun ' + yr + ' ini mendokumentasikan capaian skrining CKG, pemetaan risiko wilayah, dan intervensi lanjut terintegrasi UKM-UKP sebagai pemenuhan Bab II Standar 2.5 KMK 165/2023.',
+                orientation: 'portrait', role: 'normal', tables: [],
+                subs: [
+                    { judul: 'Landasan Regulasi dan Transformasi Kebijakan CKG', isi: '1. UU No. 17 Tahun 2023 tentang Kesehatan & PP No. 28 Tahun 2024.\n2. PMK No. 19 Tahun 2024 tentang Penyelenggaraan Puskesmas (Integrasi Layanan Primer).\n3. Petunjuk Teknis Program Pemeriksaan Kesehatan Gratis (CKG) Kemenkes RI sebagai pengganti PIS-PK.\n4. KMK No. HK.01.07/MENKES/165/2023 (Transformasi Standar 2.5).', orientation: 'inherit', tables: [] },
+                    { judul: 'Standar Ideal Penyelenggaraan CKG', isi: 'Skrining CKG menjangkau seluruh 5 kelompok siklus hidup (Bayi Baru Lahir, Balita/Prasekolah, Anak Sekolah/Remaja, Usia Dewasa, Lanjut Usia), dicatat 100% di ASIK/SatuSehat, dianalisis petanya per desa untuk dibahas di Lokmin LP/LS, dan setiap temuan berisiko wajib ditindaklanjuti secara klinis (UKP) maupun promotif-preventif (UKM/Kunjungan Rumah).', orientation: 'inherit', tables: [] }
+                ]
             },
             {
-                judul: 'PEMETAAN CAPAIAN CKG PER SIKLUS HIDUP DAN INTERVENSI LANJUT',
-                intro: 'Data hasil pemeriksaan CKG yang terekam pada portal ASIK/SatuSehat selama Januari–Juni ' + yr + ' dipetakan menurut kelompok siklus hidup untuk menentukan prioritas intervensi lanjut tingkat wilayah:',
-                orientation: 'landscape',
-                role: 'normal',
-                tables: [
-                    {
-                        judul: 'Tabel 1. Rekapitulasi Capaian Skrining Cek Kesehatan Gratis (CKG) per Siklus Hidup & Intervensi Lanjut',
-                        cols: ['No', 'Kelompok Siklus Hidup', 'Target Semester I', 'Realisasi CKG', 'Cakupan (%)', 'Temuan Risiko / Penyakit Utama', 'Intervensi Lanjut (Klaster/UKP/Kunjungan Rumah)', 'Status ASIK'],
-                        rows: [
-                            ['1', 'Bayi Baru Lahir (SHK & BBL)', '205', '198', '96,6%', '3 BBLR, 0 dugaan hipotiroid kongenital', 'Perawatan metode kanguru, kunjungan neonatal (KN3) & konseling ASI', '100% Terentri'],
-                            ['2', 'Balita & Anak Prasekolah', '920', '782', '85,0%', '53 balita BB tidak naik (T)/gizi kurang, 14 karies gigi', 'PMT pangan lokal, konseling PMBA, rujuk poli gizi/gigi & pantau e-PPGBM', '100% Terentri'],
-                            ['3', 'Anak Usia Sekolah & Remaja', '1.450', '1.218', '84,0%', '96 rematri anemia (Hb <12), 48 kelainan refraksi', 'Pemberian TTD mingguan, KIE gizi, rujukan pemeriksaan mata/UKP', '100% Terentri'],
-                            ['4', 'Usia Dewasa (18–59 Tahun)', '3.650', '2.344', '64,2%', '412 HT/Pra-HT, 204 DM/GDS tinggi, 506 obesitas sentral, 19 terduga TB', 'Tata laksana Pandu PTM, cek TCM dahak, konseling UBM/diet, senam GERMAS', '100% Terentri'],
-                            ['5', 'Lanjut Usia (>= 60 Tahun)', '1.275', '1.248', '97,9%', '348 Hipertensi, 162 DM, 84 gangguan penglihatan/geriatri', 'Pelayanan santun lansia, PRB/obat rutin bulanan & kunjungan rumah lansia Risti', '100% Terentri']
-                        ]
-                    }
-                ],
+                judul: 'PELAKSANAAN SKRINING CKG LINTAS 5 SIKLUS HIDUP & INTERVENSI LANJUT',
+                intro: 'Rekapitulasi hasil pemeriksaan CKG yang terekam pada portal ASIK/SatuSehat selama Semester I Tahun ' + yr + ':',
+                orientation: 'landscape', role: 'normal',
+                tables: [{
+                    judul: 'Tabel 1. Capaian Skrining Cek Kesehatan Gratis (CKG) per Siklus Hidup & Intervensi Lanjut',
+                    cols: ['No', 'Kelompok Siklus Hidup', 'Target Sem I', 'Realisasi CKG', 'Cakupan (%)', 'Temuan Risiko Dominan', 'Intervensi Lanjut (Klaster/UKP)', 'Status ASIK'],
+                    rows: [
+                        ['1', 'Bayi Baru Lahir (SHK & BBL)', '205', '198', '96,6%', '3 BBLR, 0 hipotiroid', 'PMK BBLR, KN3 & konseling ASI', '100% Valid'],
+                        ['2', 'Balita & Prasekolah', '920', '782', '85,0%', '53 BB tidak naik (T)/gizi kurang', 'PMT pangan lokal, PMBA & e-PPGBM', '100% Valid'],
+                        ['3', 'Anak Sekolah & Remaja', '1.450', '1.218', '84,0%', '96 rematri anemia, 48 refraksi', 'TTD mingguan, KIE gizi & rujuk mata', '100% Valid'],
+                        ['4', 'Usia Dewasa (18–59 Thn)', '3.650', '2.344', '64,2%', '412 HT, 204 DM, 506 obesitas, 19 terduga TB', 'Pandu PTM, cek TCM, UBM & GERMAS', '100% Valid'],
+                        ['5', 'Lanjut Usia (>= 60 Thn)', '1.275', '1.248', '97,9%', '348 HT, 162 DM, 84 geriatri', 'Santun lansia, PRB & home care', '100% Valid']
+                    ]
+                }],
                 subs: []
             },
-            {
-                judul: 'CAPAIAN INDIKATOR PROGRAM CKG SEMESTER I',
-                intro: 'Evaluasi kinerja penyelenggaraan Program CKG dibandingkan dengan target Semester I Tahun ' + yr + ':',
-                orientation: 'landscape',
-                role: 'capaian',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'REALISASI ANGGARAN PROGRAM CKG',
-                intro: 'Rincian realisasi dukungan anggaran BMHP laboratorium skrining dan operasional lapangan CKG:',
-                orientation: 'landscape',
-                role: 'biaya',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'ANALISIS MASALAH, EVALUASI DAN RENCANA TINDAK LANJUT (PDCA/PDSA)',
-                intro: 'Berdasarkan evaluasi pemetaan CKG antar-desa dan lintas kelompok umur, disusun matriks perbaikan Semester II:',
-                orientation: 'landscape',
-                role: 'rtl',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'PENUTUP',
-                intro: 'Hasil pemetaan faktor risiko dari Program Cek Kesehatan Gratis (CKG) Semester I Tahun ' + yr + ' telah dikoordinasikan bersama seluruh Penanggung Jawab Klaster, unit UKP, dan lintas sektor melalui Lokakarya Mini untuk mempercepat intervensi lanjut dan meningkatkan derajat kesehatan masyarakat wilayah kerja UPTD Puskesmas Jambesari.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
-            }
+            { judul: 'CAPAIAN INDIKATOR PROGRAM CKG SEMESTER I', intro: 'Perbandingan target vs realisasi indikator utama Program CKG:', orientation: 'landscape', role: 'capaian', tables: [], subs: [] },
+            { judul: 'EVALUASI KETEPATAN (4+1 DIMENSI) DAN KETERLIBATAN LP/LS', intro: 'Analisis efektivitas pelaksanaan CKG serta peran lintas klaster dan lintas sektor:', orientation: 'landscape', role: 'eval4d', tables: [], subs: [] },
+            { judul: 'HASIL PEMETAAN RISIKO CKG WILAYAH (SMART TOOL T19)', intro: 'Ringkasan kalkulasi cakupan, prevalensi risiko & rasio intervensi lanjut dari Smart Tool T19_CKG_WILAYAH:', orientation: 'landscape', role: 'smarttool', tables: [], subs: [] },
+            { judul: 'REALISASI ANGGARAN PROGRAM CKG', intro: 'Realisasi dukungan BMHP laboratorium skrining & operasional tim jemput bola CKG:', orientation: 'landscape', role: 'biaya', tables: [], subs: [] },
+            { judul: 'ANALISIS KENDALA, AKAR MASALAH, RTL DAN TINDAK LANJUT (PDCA)', intro: 'Langkah percepatan cakupan usia dewasa & pemantauan kontrol sasaran berisiko:', orientation: 'landscape', role: 'rtl', tables: [], subs: [] },
+            { judul: 'PENUTUP', intro: 'Pemetaan risiko dari Program Cek Kesehatan Gratis (CKG) Semester I ini telah diintegrasikan ke dalam RPK Semester II dan menjadi dasar intervensi konvergensi lintas klaster serta lintas sektor Kecamatan Jambesari Darussholah.', orientation: 'portrait', role: 'normal', tables: [], subs: [] }
         ],
         capaianModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 2. Capaian Indikator Kinerja Utama Program CKG Semester I Tahun ' + yr,
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 2. Capaian Indikator Kinerja Utama Program CKG Semester I',
             rows: [
-                { indikator: 'Cakupan Total Skrining CKG Lintas Siklus Hidup', satuan: '%', target: 80, realisasi: 77.2, keterangan: '5.790 dari 7.500 sasaran Semester I (perlu akselerasi kelompok dewasa)' },
-                { indikator: 'Ketepatan & Kelengkapan Entri Data CKG di Aplikasi ASIK', satuan: '%', target: 100, realisasi: 100, keterangan: 'Seluruh pemeriksaan tervalidasi di dashboard ASIK/SatuSehat' },
-                { indikator: 'Persentase Sasaran Berisiko CKG Mendapat Intervensi Lanjut', satuan: '%', target: 90, realisasi: 91.5, keterangan: 'Terintegrasi dengan Pandu PTM, KIA/Gizi, TB & rujukan FKTL' },
-                { indikator: 'Desa dengan Peta Masalah CKG Dibahas di Lokmin LP/LS', satuan: 'Desa', target: 9, realisasi: 9, keterangan: 'Seluruh 9 desa telah dipetakan & diumpanbalikkan ke Kades' }
+                { indikator: 'Cakupan Total Skrining CKG Lintas 5 Siklus Hidup', satuan: '%', target: 80, realisasi: 77.2, modeBanding: 'gte', keterangan: '5.790 / 7.500 sasaran (perlu akselerasi kelompok dewasa 64,2%)' },
+                { indikator: 'Kelengkapan & Validitas Entri Data CKG pada ASIK/SatuSehat', satuan: '%', target: 100, realisasi: 100, modeBanding: 'gte', keterangan: 'Seluruh pemeriksaan tervalidasi di dashboard ASIK' },
+                { indikator: 'Persentase Sasaran Berisiko CKG Mendapat Intervensi Lanjut', satuan: '%', target: 90, realisasi: 91.5, modeBanding: 'gte', keterangan: 'Tersambung ke Pandu PTM, KIA/Gizi, TB & rujukan FKTL' },
+                { indikator: 'Desa dengan Peta Risiko CKG Dibahas di Lokmin LP/LS', satuan: 'Desa', target: 9, realisasi: 9, modeBanding: 'gte', keterangan: '100% desa telah dipetakan & diumpanbalikkan' }
             ]
         },
-        biayaModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 3. Realisasi Anggaran Operasional & BMHP Program CKG Semester I',
-            catatan: 'Pengadaan BMHP stik skrining menggunakan dana BLUD; transport tim luar gedung menggunakan dana BOK sesuai DPA.',
+        eval4DModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 4.1 Evaluasi Ketepatan 4+1 Dimensi Pelaksanaan Program CKG', rows: buildDefaultEval4DRows({ metodeRencana: 'Pendaftaran via SatuSehat Mobile & pemeriksaan paket siklus hidup', metodeRealisasi: 'Lansia banyak kesulitan daftar mandiri -> dibantu loket manual-ke-ASIK', metodeKendala: 'Kepemilikan ponsel pintar & literasi digital lansia terbatas', metodeUbah: 'Resmikan meja bantu pendaftaran CKG di loket & tiap Posyandu', sasaranRencana: '7.500 penduduk lintas 5 siklus hidup', sasaranRealisasi: '5.790 terperiksa (77,2%); kelompok dewasa laki-laki baru 64,2%', sasaranKendala: 'Pekerja laki-laki tidak dapat hadir pada jam kerja pagi', sasaranUbah: 'Buka CKG jemput bola akhir pekan/sore di desa & tempat kerja' }) },
+        evalLpLsModule: {
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 4.2 Evaluasi Keterlibatan LP & LS pada Program CKG',
             rows: [
-                { uraian: 'BMHP Stik Gula Darah, Kolesterol, Hb & Lancet Steril CKG', sumberDana: 'BLUD', pagu: 6500000, realisasi: 6050000, keterangan: 'Pengadaan triwulan I & II melalui e-Katalog' },
-                { uraian: 'Transport Tim Jemput Bola CKG di 9 Desa (18 Kegiatan x 3 Org)', sumberDana: 'BOK', pagu: 2700000, realisasi: 2400000, keterangan: 'Realisasi 16 kali kegiatan jemput bola (48 OH)' }
+                { unsur: 'Lintas Program: Klaster 2, Klaster 4, Laboratorium & UKP', jenis: 'LP', peranRencana: 'Skrining sesuai siklus hidup, pemeriksaan lab & tindak lanjut pengobatan', dukunganNyata: 'Integrasi alur 1 pintu CKG-Lab-Pandu PTM berjalan lancar', hambatan: 'Lonjakan kebutuhan stik gula darah/kolesterol saat jemput bola massal', masukan: 'Hitung buffer stock stik lab min 2 bulan di RBA BLUD', rtlTl: 'Pengadaan buffer stock BMHP BLUD telah diproses Juni' },
+                { unsur: 'Lintas Sektor: Camat, 9 Kepala Desa & Kader Pustu', jenis: 'LS', peranRencana: 'Sosialisasi & mobilisasi warga sasaran CKG', dukunganNyata: 'SE Camat & mobilisasi kader di 45 Posyandu Siklus Hidup', hambatan: 'Warga merasa sehat sehingga menunda datang skrining', masukan: 'Kaitkan jadwal CKG dengan pertemuan RT/RW atau pembagian bansos desa', rtlTl: 'Disepakati integrasi jadwal CKG pada 3 desa terendah mulai Juli' }
             ]
         },
-        rtlModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 4. Matriks Analisis Masalah & RTL Percepatan CKG dan Intervensi Lanjut Semester II',
-            rows: [
-                { masalah: 'Cakupan CKG usia dewasa (18–59 thn) baru 64,2% (di bawah target 80%)', akarMasalah: 'Sasaran laki-laki pekerja tidak dapat datang ke Puskesmas pada jam kerja pagi', rtl: 'Menggelar CKG jemput bola akhir pekan/sore di balai desa & kantor kecamatan/instansi', pj: 'Koordinator CKG & PJ Klaster 3', targetWaktu: 'Juli – Sep ' + yr, statusTL: 'Disepakati di Lokmin LS Juni' },
-                { masalah: '8,5% sasaran terdeteksi Hipertensi/DM belum kontrol rutin ke UKP', akarMasalah: 'Pasien merasa tidak ada keluhan sehingga menunda kunjungan kontrol obat', rtl: 'Kunjungan rumah pengingat oleh kader Pustu & edukasi kontrol rutin Pandu PTM/PRB', pj: 'PJ Klaster 3 & Bidan/Perawat Desa', targetWaktu: 'Juli – Des ' + yr, statusTL: 'Daftar by-name diserahkan ke 9 Pustu' }
-            ]
-        },
+        smartToolModule: { enabled: true, orientation: 'landscape', toolId: 'T19_CKG_WILAYAH', title: 'Tabel 5. Rekap Pemetaan Cakupan, Risiko & Intervensi Lanjut CKG (T19)', summary: 'Cakupan CKG gabungan 77,2% (5.790/7.500), rasio intervensi lanjut 91,5%. Prioritas akselerasi: Usia Dewasa (64,2%).', cols: ['No', 'Siklus Hidup', 'Sasaran', 'Diperiksa', 'Cakupan (%)', 'Berisiko', 'Intervensi (%)'], rows: [['1', 'BBL & Balita', '1.125', '980', '87,1%', '56', '96,4%'], ['2', 'Sekolah & Remaja', '1.450', '1.218', '84,0%', '144', '93,1%'], ['3', 'Usia Dewasa (18-59)', '3.650', '2.344', '64,2%', '635', '89,4%'], ['4', 'Lansia (>=60)', '1.275', '1.248', '97,9%', '510', '92,9%']] },
+        biayaModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 6. Realisasi Anggaran Operasional & BMHP Program CKG', catatan: 'BMHP stik bersumber BLUD; transport jemput bola bersumber BOK.', rows: [{ uraian: 'BMHP Stik Gula Darah, Kolesterol, Hb & Lancet Steril', sumberDana: 'BLUD', pagu: 6500000, realisasi: 6050000, keterangan: 'Pengadaan e-Katalog Sem I' }, { uraian: 'Transport Tim Jemput Bola CKG di 9 Desa', sumberDana: 'BOK', pagu: 2700000, realisasi: 2400000, keterangan: 'Realisasi 16 kegiatan (48 OH)' }] },
+        rtlModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 7. Matriks Analisis Masalah, RTL & Tindak Lanjut Percepatan CKG Semester II', rows: [{ masalah: 'Cakupan CKG usia dewasa 64,2% (< target 80%)', akarMasalah: 'Jam layanan pagi bentrok dengan jam kerja warga laki-laki', rtl: 'Buka layanan CKG jemput bola akhir pekan/sore di 3 desa & instansi kecamatan', realisasiTL: 'SE Camat terbit 22 Juni & jadwal jemput bola masuk RPK Juli–Sep', pj: 'Koordinator CKG & PJ Klaster 3', targetWaktu: 'Jul – Sep ' + yr, evaluasiTL: 'Target naik ke >= 82% pada Triwulan III' }, { masalah: '8,5% sasaran berisiko HT/DM belum kontrol rutin ke UKP', akarMasalah: 'Pasien tidak merasakan gejala sehingga menunda kontrol', rtl: 'Penyerahan daftar by-name ke 9 Pustu untuk kunjungan rumah pengingat', realisasiTL: 'Daftar by-name telah diserahkan ke Bidan/Perawat Pustu per 25 Juni', pj: 'PJ Klaster 3 & Tim Pustu', targetWaktu: 'Jul – Des ' + yr, evaluasiTL: 'Dipantau bulanan di Lokmin' }] },
         fotoModule: { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO LAYANAN CEK KESEHATAN GRATIS (CKG)', items: [] },
-        lampirans: []
+        lampiranOptions: { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true },
+        lampirans: [createTaggedLampiran('notulensi', metaInfo), createTaggedLampiran('daftar_hadir', metaInfo), createTaggedLampiran('umpan_balik', metaInfo), createTaggedLampiran('smart_tool', metaInfo)]
     };
 }
 
 function buildPresetLapProgMutu() {
     var yr = getDefaultYear();
+    var metaInfo = {
+        judul: 'PENGUKURAN, VALIDASI DATA, ANALISIS DAN PDSA INDIKATOR MUTU (INM, IMPP & IMPEL) TRIWULAN II TAHUN ' + yr,
+        periodePelaksanaan: 'April s.d. Juni ' + yr + ' (Triwulan II)',
+        lokasi: 'Seluruh Unit & Klaster Pelayanan UPTD Puskesmas Jambesari',
+        namaPenyusun: 'Anwar Hidayat, Amd.Kep'
+    };
     return {
-        catalogId: 'LAP-MT-01',
-        judul: 'PENGUKURAN, VALIDASI, ANALISIS DAN PDSA INDIKATOR MUTU (INM, IMPP & IMPEL) TRIWULAN II TAHUN ' + yr,
-        subjudul: 'Tim Peningkatan Mutu Puskesmas (PMP) — Bab V Standar 5.1 KMK 165/2023',
+        catalogId: 'LAP-057',
+        judul: metaInfo.judul,
+        subjudul: 'Klaster 1 Manajemen (Tim Mutu) — Bab V Standar 5.1 KMK 165/2023 & PMK 30/2022',
         noAcuan: '400.7/001/430.9.3.15/' + yr,
         kodeEP: 'Bab V — Standar 5.1, Kriteria 5.1.1–5.1.4 (EP b–e)',
         kodeRDOWS: 'R, D, O, W',
-        periodePelaksanaan: 'April s.d. Juni ' + yr + ' (Triwulan II)',
-        lokasi: 'Seluruh Unit & Klaster Pelayanan UPTD Puskesmas Jambesari',
-        klaster: 'Tim Mutu Puskesmas (Klaster 1 Manajemen)',
+        periodePelaksanaan: metaInfo.periodePelaksanaan,
+        lokasi: metaInfo.lokasi,
+        klaster: 'Klaster 1 Manajemen (Tim Mutu)',
         sumberDana: 'BLUD UPTD Puskesmas Jambesari',
         penyusun: 'Tim Peningkatan Mutu dan Keselamatan Pasien',
         jabatanPenyusun: 'Ketua Tim Mutu',
-        alurTanggungJawab: 'PIC Data Unit (tgl 3) -> Validasi & Analisis Tim Mutu (tgl 5) -> Unggah Portal Mutu Fasyankes Kemenkes (maks tgl 10) -> Paparan Lokmin/RTM -> Pengesahan Kepala Puskesmas -> Pelaporan Dinkes Kab. Bondowoso.',
-        caraIsiHitung: '1. Capaian (%) = (Numerator / Denominator) x 100%. 2. Kesesuaian Validasi Data (%) = (Jumlah Data Sama Validator vs Pengumpul / Total Sampel Validasi) x 100% (Sahih bila >= 90%). 3. Setiap indikator yang belum mencapai target wajib dilakukan uji coba siklus PDSA.',
+        alurTanggungJawab: 'PIC Unit (tgl 3) -> Validasi Tim Mutu (tgl 5) -> Portal Mutu Kemenkes (maks tgl 10) -> Lokmin & RTM -> Pengesahan Kepala Puskesmas -> Dinkes Kab. Bondowoso.',
+        caraIsiHitung: 'Gunakan Smart Tool T25_INM_IMPP_IMPEL: Capaian (%) = (Num/Den) x 100%; Kesesuaian Validasi (%) = (Data Sama / Sampel) x 100% (Sahih >= 90%).',
         buktiD: [
-            { text: 'Rekapitulasi hasil pengukuran bulanan 6 INM, IMPP & IMPEL sesuai profil indikator', checked: true },
-            { text: 'Formulir & hasil validasi data indikator mutu (kesesuaian >= 90%)', checked: true },
-            { text: 'Analisis data (perbandingan target, tren bulanan & standar best practice)', checked: true },
-            { text: 'Dokumentasi siklus uji coba perbaikan PDSA dan evaluasinya', checked: true },
+            { text: 'Rekap pengukuran bulanan 6 INM, IMPP & IMPEL sesuai profil indikator', checked: true },
+            { text: 'Formulir & berita acara validasi data indikator mutu (kesesuaian 96,4% >= 90%)', checked: true },
+            { text: 'Analisis 4 perbandingan (tren waktu, target, kaji banding, best practice)', checked: true },
+            { text: 'Dokumentasi siklus uji coba perbaikan PDSA Kebersihan Tangan & evaluasi hasil', checked: true },
             { text: 'Bukti unggah Portal Mutu Fasyankes Kemenkes & sosialisasi ke LP/LS', checked: true }
         ],
         ringkasan: {
-            dasar: 'Disusun sesuai Permenkes No. 30/2022 (INM) dan KMK 165/2023 Bab V Standar 5.1 sebagai bahan evaluasi mutu pelayanan Triwulan II dan agenda Rapat Tinjauan Manajemen (RTM) Semester I Tahun ' + yr + '.',
-            pelaksanaan: 'Pengumpulan data dilakukan rutin setiap bulan oleh PIC Data Unit (Klaster 1–4 & Lintas Klaster), divalidasi oleh Validator Tim Mutu, dianalisis trennya, dan diunggah tepat waktu ke Portal Mutu Fasyankes Kemenkes.',
-            sasaran: 'Seluruh 6 Indikator Nasional Mutu (INM), 2 Indikator Mutu Prioritas Puskesmas (IMPP — fokus TBC & Stunting), serta 5 Indikator Mutu Prioritas Pelayanan (IMPEL).',
-            hasil: '5 dari 6 INM telah mencapai target nasional (APD 100%, Identifikasi Pasien 100%, Keberhasilan Pengobatan TB SO 92,3%, ANC sesuai standar 100%, Kepuasan Pasien IKM 87,4). Kepatuhan Kebersihan Tangan mencapai 82,5% (masih di bawah target >= 85%) dan telah dilakukan siklus PDSA. Validasi data sahih (96,4%).',
-            kendala: 'Kepatuhan kebersihan tangan pada Momen 1 (sebelum kontak pasien) dan Momen 5 (setelah kontak lingkungan pasien) di jam padat poli umum/IGD masih sering terlewat; sebagian dispenser handrub dinding di ruang tunggu perlu isi ulang lebih cepat.',
-            rtl: 'Uji coba PDSA penempatan handrub saku/meja periksa ergonomis, pemasangan stiker pengingat 5 Momen di layar komputer RME, serta penguatan supervisi champion PPI tiap klaster.',
-            biaya: 'Pelaksanaan pengukuran dan validasi tidak memerlukan anggaran khusus (terintegrasi kegiatan rutin operasional & pengadaan handrub/poster melalui BLUD).'
+            dasar: 'Mengacu PMK 30/2022 (INM), PMK 34/2022 & KMK 165/2023 Bab V Standar 5.1 sebagai bahan RTM Semester I ' + yr + '.',
+            pelaksanaan: 'Pengumpulan data harian/bulanan oleh PIC seluruh klaster, validasi oleh Validator Tim Mutu, analisis statistik & unggah Portal Mutu Kemenkes 100% tepat waktu sebelum tgl 10.',
+            sasaran: 'Seluruh 6 INM Nasional, 2 IMPP (fokus TBC & Stunting), serta 5 IMPEL unit pelayanan.',
+            hasil: '5 dari 6 INM mencapai target (APD 100%, Identifikasi 100%, TB SO 92,3%, ANC 100%, IKM 87,4). Kebersihan Tangan rata-rata TW II 82,5% (<85%) namun pasca PDSA naik menjadi 85,5% pada Juni. Validasi data sahih (96,4%).',
+            kendala: 'Momen 1 & 5 kebersihan tangan di jam puncak antrean sering terlewat; waktu tunggu obat racikan masih menjadi keluhan utama SKM.',
+            rtl: 'Uji coba PDSA handrub meja periksa & reminder monitor RME berhasil menaikkan capaian Juni ke 85,5% -> direplikasi ke semua klaster; PDSA pemisahan loket resep racikan/non-racikan dimulai Juli.',
+            biaya: 'Terintegrasi anggaran operasional rutin & pengadaan handrub/media edukasi BLUD.'
         },
         sections: [
-            {
-                judul: 'PENDAHULUAN',
-                intro: 'Peningkatan mutu berkesinambungan merupakan komitmen utama UPTD Puskesmas Jambesari untuk menjamin pelayanan yang efektif, aman, tepat waktu, efisien, adil, dan terintegrasi. Laporan Triwulan II Tahun ' + yr + ' ini menyajikan capaian 6 Indikator Nasional Mutu (INM) dan Indikator Mutu Prioritas Puskesmas (IMPP), hasil validasi kesahihan data, analisis tren, serta implementasi siklus perbaikan PDSA.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
-            },
+            { judul: 'PENDAHULUAN', intro: 'Pengelolaan indikator mutu (INM, IMPP & IMPEL) disertai validasi kesahihan data dan siklus PDSA merupakan bukti nyata pembudayaan peningkatan mutu berkesinambungan sesuai PMK 30/2022 dan KMK 165/2023 Bab V Standar 5.1.', orientation: 'portrait', role: 'normal', tables: [], subs: [] },
             {
                 judul: 'HASIL PENGUKURAN, VALIDASI DATA DAN SIKLUS PDSA',
-                intro: 'Validasi data dilaksanakan terhadap indikator dengan hasil di bawah target dan data yang akan dipublikasikan ke masyarakat. Seluruh hasil validasi memperoleh tingkat kesesuaian >= 90% (sahih):',
-                orientation: 'landscape',
-                role: 'normal',
-                tables: [
-                    {
-                        judul: 'Tabel 1. Rincian Pengukuran, Validasi Data & Siklus PDSA Indikator Mutu Triwulan II',
-                        cols: ['No', 'Nama Indikator (INM / IMPP)', 'Target (%)', 'Num / Den (TW II)', 'Capaian (%)', 'Validasi (%)', 'Analisis & Siklus PDSA (Plan–Do–Study–Act)'],
-                        rows: [
-                            ['1', 'Kepatuhan Kebersihan Tangan (INM)', '>= 85%', '495 / 600 peluang', '82,5%', '95,0% (Sahih)', 'Belum capai target (Momen 1 & 5 rendah). PDSA: handrub meja + reminder RME, uji coba 1 bln -> naik dr 79% (Apr) ke 85,5% (Jun)'],
-                            ['2', 'Kepatuhan Penggunaan APD (INM)', '100%', '240 / 240 tindakan', '100,0%', '100% (Sahih)', 'Target tercapai & dipertahankan melalui stok APD harian & audit PPI'],
-                            ['3', 'Kepatuhan Identifikasi Pasien (INM)', '100%', '300 / 300 pasien', '100,0%', '96,7% (Sahih)', 'Target tercapai (verifikasi 2 identitas: Nama & Tgl Lahir di semua unit)'],
-                            ['4', 'Keberhasilan Pengobatan Pasien TB SO (INM)', '>= 90%', '24 / 26 pasien', '92,3%', '100% (Sahih)', 'Target tercapai; pertahankan pengawasan PMO & kunjungan rumah TB'],
-                            ['5', 'Ibu Hamil Mendapat ANC Sesuai Standar (INM)', '100%', '98 / 98 bumil', '100,0%', '95,0% (Sahih)', 'Target tercapai (10T & USG dokter terpenuhi)'],
-                            ['6', 'Kepuasan Pasien / Nilai IKM (INM)', '>= 76,61', '165 responden', '87,40', '96,0% (Sahih)', 'Kategori Baik (B); masukan utama pada kecepatan antrean farmasi']
-                        ]
-                    }
-                ],
+                intro: 'Rekapitulasi pengukuran 6 INM, IMPP dan IMPEL beserta kesahihan validasi data pada Triwulan II Tahun ' + yr + ':',
+                orientation: 'landscape', role: 'normal',
+                tables: [{
+                    judul: 'Tabel 1. Pengukuran, Validasi Data & Status PDSA Indikator Mutu (INM, IMPP & IMPEL)',
+                    cols: ['No', 'Kategori & Nama Indikator', 'Target', 'Num / Den', 'Capaian', 'Validasi (%)', 'Analisis & Siklus PDSA'],
+                    rows: [
+                        ['1', 'INM: Kepatuhan Kebersihan Tangan', '>= 85%', '495 / 600', '82,5%', '95,0% (Sahih)', 'PDSA handrub meja & reminder RME: Apr 79% -> Mei 83% -> Jun 85,5%'],
+                        ['2', 'INM: Kepatuhan Penggunaan APD', '100%', '240 / 240', '100,0%', '100% (Sahih)', 'Target tercapai & dipertahankan'],
+                        ['3', 'INM: Kepatuhan Identifikasi Pasien', '100%', '300 / 300', '100,0%', '96,7% (Sahih)', 'Target tercapai di seluruh unit'],
+                        ['4', 'INM: Keberhasilan Pengobatan TB SO', '>= 90%', '24 / 26', '92,3%', '100% (Sahih)', 'Melampaui target; pertahankan PMO'],
+                        ['5', 'INM: ANC Sesuai Standar', '100%', '98 / 98', '100,0%', '95,0% (Sahih)', 'Target tercapai (10T & USG dokter)'],
+                        ['6', 'INM: Kepuasan Pasien (IKM)', '>= 76,61', '165 resp.', '87,40', '96,0% (Sahih)', 'Mutu B (Baik); fokus waktu tunggu farmasi'],
+                        ['7', 'IMPP: Cakupan Investigasi Kontak TBC', '>= 90%', '22 / 26', '84,6%', '100% (Sahih)', 'PDSA pelibatan kader TB desa untuk IK'],
+                        ['8', 'IMPEL: Kelengkapan Pengisian RME (Unit RM)', '100%', '87 / 90', '96,7%', '96,7% (Sahih)', 'Aktifkan field wajib alergi & nyeri di RME']
+                    ]
+                }],
                 subs: []
             },
-            {
-                judul: 'REKAPITULASI CAPAIAN INDIKATOR MUTU',
-                intro: 'Ringkasan ketercapaian kuantitatif indikator mutu Triwulan II Tahun ' + yr + ':',
-                orientation: 'landscape',
-                role: 'capaian',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'ANALISIS MASALAH DAN RENCANA TINDAK LANJUT PERBAIKAN (PDSA)',
-                intro: 'Tindak lanjut perbaikan untuk indikator di bawah target maupun area prioritas pelayanan dirumuskan pada matriks berikut:',
-                orientation: 'landscape',
-                role: 'rtl',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'PENUTUP',
-                intro: 'Laporan indikator mutu Triwulan II ini telah diunggah ke Portal Mutu Fasyankes Kemenkes dan disosialisasikan kepada seluruh klaster. Evaluasi efektivitas siklus PDSA kebersihan tangan dan waktu tunggu farmasi akan dibahas pada Rapat Tinjauan Manajemen (RTM) Semester I.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
-            }
+            { judul: 'CAPAIAN INDIKATOR MUTU (TARGET VS REALISASI)', intro: 'Ringkasan kuantitatif ketercapaian indikator mutu Triwulan II:', orientation: 'landscape', role: 'capaian', tables: [], subs: [] },
+            { judul: 'EVALUASI KETEPATAN (4+1 DIMENSI) DAN KETERLIBATAN LP/LS', intro: 'Evaluasi ketepatan metode pengumpulan/validasi data serta dukungan seluruh PIC Klaster dan Dinkes:', orientation: 'landscape', role: 'eval4d', tables: [], subs: [] },
+            { judul: 'HASIL KALKULASI SMART TOOL INM/IMPP/IMPEL & VALIDASI (T25)', intro: 'Output ringkasan Smart Tool T25_INM_IMPP_IMPEL:', orientation: 'landscape', role: 'smarttool', tables: [], subs: [] },
+            { judul: 'REALISASI ANGGARAN DUKUNGAN MUTU', intro: 'Kegiatan pengukuran rutin bersifat non-anggaran khusus (dukungan sarana handrub/cetak terintegrasi BLUD):', orientation: 'landscape', role: 'biaya', tables: [], subs: [] },
+            { judul: 'ANALISIS KENDALA, AKAR MASALAH, RTL DAN REALISASI PDSA', intro: 'Tindak lanjut perbaikan untuk indikator di bawah target:', orientation: 'landscape', role: 'rtl', tables: [], subs: [] },
+            { judul: 'PENUTUP', intro: 'Laporan Triwulan II telah diunggah ke Portal Mutu Kemenkes dan disosialisasikan ke LP/LS sebagai bahan utama Rapat Tinjauan Manajemen Semester I Tahun ' + yr + '.', orientation: 'portrait', role: 'normal', tables: [], subs: [] }
         ],
         capaianModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 2. Ringkasan Ketercapaian Indikator Mutu Triwulan II Tahun ' + yr,
+            enabled: true, orientation: 'landscape',
+            judul: 'Tabel 2. Ringkasan Capaian Indikator Mutu Triwulan II',
             rows: [
-                { indikator: 'Kepatuhan Kebersihan Tangan (INM)', satuan: '%', target: 85, realisasi: 82.5, keterangan: 'Tren membaik (Apr 79%, Mei 83%, Jun 85,5%) pasca PDSA' },
-                { indikator: 'Kepatuhan Penggunaan APD (INM)', satuan: '%', target: 100, realisasi: 100, keterangan: 'Memenuhi target 100% di seluruh unit risiko' },
-                { indikator: 'Kepatuhan Identifikasi Pasien (INM)', satuan: '%', target: 100, realisasi: 100, keterangan: 'Verifikasi minimal 2 identitas patuh 100%' },
-                { indikator: 'Keberhasilan Pengobatan Pasien TB SO (INM)', satuan: '%', target: 90, realisasi: 92.3, keterangan: 'Melampaui target nasional' },
-                { indikator: 'Indeks Kepuasan Masyarakat / IKM (INM)', satuan: 'Nilai', target: 85, realisasi: 87.4, keterangan: 'Mutu Pelayanan Kategori B (Baik)' },
-                { indikator: 'Ketepatan Waktu Pelaporan INM ke Portal Kemenkes', satuan: '%', target: 100, realisasi: 100, keterangan: 'Diunggah sebelum tanggal 10 setiap bulan' }
+                { indikator: 'Kepatuhan Kebersihan Tangan (INM)', satuan: '%', target: 85, realisasi: 82.5, modeBanding: 'gte', keterangan: 'Tren meningkat ke 85,5% di bulan Juni pasca PDSA' },
+                { indikator: 'Kepatuhan Penggunaan APD & Identifikasi Pasien (INM)', satuan: '%', target: 100, realisasi: 100, modeBanding: 'gte', keterangan: 'Memenuhi target nasional' },
+                { indikator: 'Tingkat Kesahihan Validasi Data Mutu (>= 90%)', satuan: '%', target: 90, realisasi: 96.4, modeBanding: 'gte', keterangan: 'Seluruh data divalidasi sahih' },
+                { indikator: 'Ketepatan Unggah Portal Mutu Kemenkes (<= Tgl 10)', satuan: '%', target: 100, realisasi: 100, modeBanding: 'gte', keterangan: '100% tepat waktu' }
             ]
         },
-        biayaModule: { enabled: false, orientation: 'landscape', judul: 'Tabel Realisasi Anggaran', catatan: '', rows: [] },
-        rtlModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 3. Rencana Tindak Lanjut & Evaluasi Siklus PDSA Peningkatan Mutu',
-            rows: [
-                { masalah: 'Rata-rata Kepatuhan Kebersihan Tangan TW II 82,5% (< 85%)', akarMasalah: 'Momen 1 & 5 sering terlewat saat antrean padat & posisi handrub kurang dekat meja', rtl: 'Uji coba PDSA penempatan handrub di setiap meja periksa + stiker pengingat di monitor RME + audit mingguan champion PPI', pj: 'Koordinator PPI & PJ Ruang', targetWaktu: 'Mei – Juli ' + yr, statusTL: 'Efektif (Juni mencapai 85,5%); distandardisasi ke semua klaster' },
-                { masalah: 'Unsur SKM terendah pada kecepatan waktu tunggu pelayanan obat racikan', akarMasalah: 'Penumpukan resep pada jam puncak pukul 09.30–11.00 WIB', rtl: 'Penataan alur resep non-racikan & racikan terpisah serta edukasi estimasi waktu tunggu di loket farmasi', pj: 'Apoteker / PJ Farmasi', targetWaktu: 'Juli ' + yr, statusTL: 'Dalam implementasi PDSA siklus I' }
-            ]
-        },
-        fotoModule: { enabled: false, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO', items: [] },
-        lampirans: []
+        eval4DModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 4.1 Evaluasi Ketepatan Metode Pengumpulan & Validasi Data Mutu', rows: buildDefaultEval4DRows({ metodeRencana: 'Observasi langsung 200 peluang/bln & validasi sampel ulang oleh validator independen', metodeRealisasi: 'Berjalan sesuai profil; bias Hawthorne dikurangi dengan champion unit', waktuRencana: 'Cutoff tgl 3, validasi tgl 5, unggah maks tgl 10', waktuRealisasi: '100% tepat waktu' }) },
+        evalLpLsModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 4.2 Evaluasi Keterlibatan LP & LS dalam Program Peningkatan Mutu', rows: [{ unsur: 'Lintas Program: PIC Data Klaster 1–5 & Koordinator PPI/KP', jenis: 'LP', peranRencana: 'Input data bulanan, audit lapangan & eksekusi PDSA unit', dukunganNyata: 'Seluruh 5 klaster menyetor data tepat waktu tgl 3', hambatan: '2 PIC baru butuh pendampingan definisi operasional IMPEL', masukan: 'Adakan penyegaran singkat profil indikator di awal semester', rtlTl: 'Pendampingan 2 PIC baru selesai 15 Juni' }, { unsur: 'Lintas Sektor: Dinkes Kab/Kota & Masyarakat', jenis: 'LS', peranRencana: 'Verifikasi dashboard INM & penerima publikasi mutu', dukunganNyata: 'Umpan balik positif TPCB Dinkes atas ketepatan unggah INM', hambatan: 'Papan publikasi fisik belum menjangkau warga luar gedung', masukan: 'Publikasikan infografis IKM & INM di laman web Puskesmas', rtlTl: 'Dipublikasikan di pkm-jambesari.bondowosokab.go.id' }] },
+        smartToolModule: { enabled: true, orientation: 'landscape', toolId: 'T25_INM_IMPP_IMPEL', title: 'Tabel 5. Rekap Validasi Data & Status PDSA Indikator Mutu (T25)', summary: '6/8 indikator mencapai target; rata-rata validasi data 96,4% (Sahih >= 90%); 2 siklus PDSA aktif berjalan.', cols: ['No', 'Indikator Divalidasi', 'Sampel Validasi', 'Cocok', 'Kesahihan (%)', 'Status'], rows: [['1', 'Kepatuhan Kebersihan Tangan', '40', '38', '95,0%', 'Sahih'], ['2', 'Kepatuhan Identifikasi Pasien', '30', '29', '96,7%', 'Sahih'], ['3', 'Kelengkapan RME (IMPEL)', '30', '29', '96,7%', 'Sahih']] },
+        biayaModule: { enabled: false, orientation: 'landscape', judul: 'Tabel 6. Realisasi Anggaran', catatan: 'Non-anggaran khusus (terintegrasi operasional rutin BLUD).', rows: [] },
+        rtlModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 7. Matriks Analisis Masalah & Tindak Lanjut PDSA Mutu', rows: [{ masalah: 'Rata-rata Kepatuhan Kebersihan Tangan TW II 82,5% (<85%)', akarMasalah: 'Posisi handrub dinding jauh dari meja periksa saat jam sibuk', rtl: 'Uji coba PDSA handrub meja periksa + stiker pengingat 5 Momen di monitor RME', realisasiTL: 'Uji coba Mei–Juni menaikkan capaian dari 79% -> 85,5%', pj: 'Koordinator PPI & Tim Mutu', targetWaktu: 'Mei – Jul ' + yr, evaluasiTL: 'Efektif — direplikasi ke seluruh klaster mulai Juli' }] },
+        fotoModule: { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO AUDIT MUTU & SOSIALISASI PDSA', items: [] },
+        lampiranOptions: { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true },
+        lampirans: [createTaggedLampiran('notulensi', metaInfo), createTaggedLampiran('daftar_hadir', metaInfo), createTaggedLampiran('umpan_balik', metaInfo), createTaggedLampiran('smart_tool', metaInfo)]
     };
 }
 
 function buildPresetLapKhususSimulasi() {
     var yr = getDefaultYear();
+    var metaInfo = {
+        judul: 'KAJIAN HVA BENCANA, INSPEKSI APAR, SIMULASI KEBAKARAN & DEBRIEFING TAHUN ' + yr,
+        periodePelaksanaan: 'Jumat, 12 Juni ' + yr + ' (13.00 – 15.30 WIB)',
+        lokasi: 'Area Pelayanan, Jalur Evakuasi & Titik Kumpul UPTD Puskesmas Jambesari',
+        namaPenyusun: 'Anwar Hidayat, Amd.Kep'
+    };
     return {
-        catalogId: 'LAP-K1-15',
-        judul: 'SIMULASI DAN DEBRIEFING MANAJEMEN KEDARURATAN BENCANA (HVA) & PENGAMANAN KEBAKARAN (APAR) TAHUN ' + yr,
-        subjudul: 'Tim Mutu (Koordinator MFK & Tim Tanggap Darurat) — Bab I Standar 1.4',
+        catalogId: 'LAP-016',
+        judul: metaInfo.judul,
+        subjudul: 'Klaster 1 Manajemen (Tim Mutu/MFK) — Bab I Standar 1.4 (Kriteria 1.4.4 & 1.4.5)',
         noAcuan: '400.7/009/430.9.3.15/' + yr,
         kodeEP: 'Bab I — Standar 1.4, Kriteria 1.4.4 (EP a–d) & 1.4.5 (EP a–c)',
         kodeRDOWS: 'D, O, W, S',
-        periodePelaksanaan: 'Jumat, 12 Juni ' + yr + ' (Pukul 13.00 – 15.30 WIB)',
-        lokasi: 'Area Pelayanan, Jalur Evakuasi & Titik Kumpul Halaman UPTD Puskesmas Jambesari',
-        klaster: 'Tim Mutu — Manajemen Fasilitas & Keselamatan (MFK)',
+        periodePelaksanaan: metaInfo.periodePelaksanaan,
+        lokasi: metaInfo.lokasi,
+        klaster: 'Klaster 1 Manajemen (Tim Mutu — MFK)',
         sumberDana: 'BLUD UPTD Puskesmas Jambesari',
         penyusun: 'Koordinator MFK & Tim Tanggap Darurat Puskesmas',
         jabatanPenyusun: 'Koordinator MFK / Tim Mutu',
-        alurTanggungJawab: 'Tim Tanggap Darurat & Koordinator MFK -> Verifikasi Ketua Tim Mutu -> Pengesahan Kepala Puskesmas -> Tindak Lanjut Revisi SOP Kedaruratan & Paparan RTM.',
-        caraIsiHitung: '1. Kelaikan APAR (%) = (Jumlah APAR Tekanan Hijau & Belum ED / Total APAR) x 100%. 2. Bandingkan waktu respon aktivasi Code Red & waktu evakuasi total ke titik kumpul terhadap target standar (<= 5 menit). 3. Wajib mendokumentasikan catatan debriefing.',
+        alurTanggungJawab: 'Tim Tanggap Darurat & PJ MFK -> Ketua Tim Mutu -> Pengesahan Kepala Puskesmas -> Revisi SOP Kedaruratan & Paparan RTM.',
+        caraIsiHitung: 'Gunakan Smart Tool T15_HVA_APAR: Skor HVA (%) otomatis terurut prioritas + % Kelaikan APAR + evaluasi waktu evakuasi <= 5 menit & catatan debriefing.',
         buktiD: [
-            { text: 'Dokumen identifikasi risiko bencana (Hazard Vulnerability Assessment / HVA)', checked: true },
-            { text: 'Lembar inspeksi & uji berkala 10 tabung APAR, alarm, rambu & jalur evakuasi', checked: true },
-            { text: 'Undangan, Daftar Hadir, Skenario Simulasi & Foto peragaan (UDNF)', checked: true },
-            { text: 'Berita Acara & catatan hasil Debriefing bersama peserta dan observer', checked: true },
-            { text: 'Rencana perbaikan sistem kesiapsiagaan bencana & pengamanan kebakaran', checked: true }
+            { text: 'Dokumen identifikasi risiko bencana internal & eksternal (HVA)', checked: true },
+            { text: 'Lembar inspeksi & uji 10 tabung APAR, alarm, rambu & jalur evakuasi', checked: true },
+            { text: 'UDNF pelaksanaan simulasi tahunan kebakaran/bencana + foto peragaan PASS', checked: true },
+            { text: 'Berita Acara & catatan lengkap Debriefing bersama peserta & observer Damkar', checked: true },
+            { text: 'Bukti perbaikan manajemen kedaruratan/kebakaran & pantauan larangan merokok', checked: true }
         ],
         ringkasan: {
-            dasar: 'Memenuhi kewajiban simulasi tahunan manajemen kedaruratan bencana dan pengamanan kebakaran beserta debriefing sesuai KMK 165/2023 Bab I Kriteria 1.4.4 & 1.4.5 serta hasil pemetaan HVA Puskesmas.',
-            pelaksanaan: 'Dilaksanakan pada Jumat, 12 Juni ' + yr + ' pukul 13.00–15.30 WIB di lingkungan UPTD Puskesmas Jambesari dengan skenario kebakaran arus pendek di ruang arsip/gudang disertai evakuasi pasien rawat jalan/inap, dipandu instruktur Damkar Kab. Bondowoso.',
-            sasaran: 'Target 55 pegawai Puskesmas; hadir dan aktif berpartisipasi 52 pegawai (94,5%) terbagi dalam Tim Helm Merah (Pemadam), Helm Kuning (Evakuasi Pasien), Helm Putih (Dokumen), dan Helm Biru (Alat Medis).',
-            hasil: 'Aktivasi Code Red berjalan dalam 45 detik (target <= 60 detik); evakuasi seluruh pasien simulasi & staf ke Titik Kumpul selesai dalam 4 menit 15 detik (target <= 5 menit); 9 dari 10 APAR laik pakai (90%) dan 1 APAR bertekanan rendah segera dijadwalkan isi ulang; seluruh peserta mempraktikkan teknik PASS pemadaman api.',
-            kendala: 'Suara sirene/pengeras suara darurat kurang terdengar jelas di ruang belakang (laundry/TPS); 1 titik koridor samping sempat tersumbat kursi tunggu cadangan sehingga memperlambat jalur kursi roda.',
-            rtl: 'Penambahan 1 unit speaker/bel alarm di koridor belakang; pembersihan permanen jalur evakuasi dari barang cadangan & pemasangan garis pembatas; isi ulang 1 tabung APAR di ruang farmasi; revisi pembagian peran helm darurat pada SOP Code Red.',
-            biaya: 'Total realisasi Rp 1.350.000 dari pagu Rp 1.500.000 (serapan 90,0%) bersumber dari BLUD untuk isi ulang APAR latihan, bahan simulasi api aman, dan konsumsi peserta.'
+            dasar: 'Memenuhi UU 24/2007, PMK 75/2019, Permenaker 04/1980 & KMK 165/2023 Kriteria 1.4.4–1.4.5.',
+            pelaksanaan: 'Terlaksana 12 Juni ' + yr + ' dengan skenario kebakaran arus pendek ruang arsip & evakuasi pasien dipandu instruktur Damkar Kab. Bondowoso.',
+            sasaran: '52 dari 55 pegawai (94,5%) hadir dalam Tim Helm Merah, Kuning, Putih & Biru (3 pegawai jaga piket IGD).',
+            hasil: 'Skor HVA tertinggi: Kebakaran Arus Pendek (58%) & Gempa Bumi (47%); aktivasi Code Red 45 detik; evakuasi total 4 menit 15 detik (<=5 menit); 9/10 APAR laik (90%), 1 APAR #07 segera direfill.',
+            kendala: 'Suara speaker alarm kurang terdengar di area laundry/TPS belakang; kursi cadangan sempat diletakkan di koridor samping jalur evakuasi.',
+            rtl: 'APAR #07 telah direfill 18 Juni; jalur evakuasi steril permanen 13 Juni; pemasangan 1 speaker darurat koridor belakang dalam proses penyelesaian.',
+            biaya: 'Realisasi Rp 1.350.000 dari pagu Rp 1.500.000 (serapan 90,0%) BLUD.'
         },
         sections: [
+            { judul: 'PENDAHULUAN', intro: 'Kesiapsiagaan menghadapi bencana dan kebakaran wajib disusun berbasis Hazard Vulnerability Assessment (HVA), disimulasikan minimal 1x/tahun, dan ditindaklanjuti melalui debriefing sesuai KMK 165/2023 Kriteria 1.4.4 & 1.4.5.', orientation: 'portrait', role: 'normal', tables: [], subs: [] },
             {
-                judul: 'PENDAHULUAN',
-                intro: 'Setiap fasilitas pelayanan kesehatan memiliki potensi risiko kedaruratan bencana alam maupun kebakaran yang mengancam keselamatan pasien, pengunjung, dan petugas. Berdasarkan kajian Hazard Vulnerability Assessment (HVA) UPTD Puskesmas Jambesari Tahun ' + yr + ', risiko prioritas mencakup kebakaran arus pendek listrik, gempa bumi, dan angin kencang. Laporan ini mendokumentasikan hasil inspeksi proteksi kebakaran, pelaksanaan simulasi tahunan, serta hasil debriefing sebagai bukti pemenuhan Standar 1.4.4 dan 1.4.5 KMK 165/2023.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
+                judul: 'HASIL INSPEKSI APAR, PELAKSANAAN SIMULASI DAN DEBRIEFING',
+                intro: 'Rekapitulasi observasi simulasi dan masukan debriefing bersama instruktur Damkar:',
+                orientation: 'landscape', role: 'normal',
+                tables: [{
+                    judul: 'Tabel 1. Evaluasi Tahapan Simulasi Kebakaran/Bencana & Catatan Debriefing',
+                    cols: ['No', 'Tahapan Simulasi / Proteksi', 'Standar Target', 'Hasil Aktual', 'Kesesuaian', 'Catatan Debriefing', 'Rencana Perbaikan'],
+                    rows: [
+                        ['1', 'Inspeksi 10 APAR & Jalur Evakuasi', '100% Laik & Bebas Hambatan', '9/10 APAR laik; ada kursi di koridor', 'Sebagian Sesuai', 'APAR #07 tekanan kuning; kursi halangi kursi roda', 'Refill APAR #07 & sterilkan koridor'],
+                        ['2', 'Aktivasi Kode Merah (Code Red)', '<= 60 detik', '45 detik via pengeras suara', 'Sesuai', 'Alarm kurang jelas di area TPS/laundry', 'Tambah 1 speaker darurat area belakang'],
+                        ['3', 'Pemadaman Awal APAR (PASS)', 'Padam < 2 mnt aman', '1 mnt 35 dtk (100% tepat)', 'Sesuai', 'Staf baru sempat ragu arah angin', 'Tekankan prinsip searah angin di OJT'],
+                        ['4', 'Evakuasi Pasien & Staf ke Titik Kumpul', '<= 5 menit', '4 mnt 15 dtk, lengkap', 'Sesuai', 'Tim helm darurat sigap', 'Pasang papan daftar absen cepat di titik kumpul']
+                    ]
+                }],
                 subs: []
             },
-            {
-                judul: 'HASIL INSPEKSI PROTEKSI, SIMULASI DAN DEBRIEFING',
-                intro: 'Pengamatan observer selama simulasi dan sesi debriefing bersama seluruh peserta menghasilkan evaluasi objektif sebagai berikut:',
-                orientation: 'landscape',
-                role: 'normal',
-                tables: [
-                    {
-                        judul: 'Tabel 1. Evaluasi Tahapan Simulasi Kebakaran/Bencana, Inspeksi APAR & Catatan Debriefing',
-                        cols: ['No', 'Tahapan Simulasi / Komponen Proteksi', 'Target Standar', 'Hasil Observasi Aktual', 'Kesesuaian', 'Masukan Debriefing (Peserta & Observer)', 'Rencana Perbaikan'],
-                        rows: [
-                            ['1', 'Inspeksi 10 Tabung APAR & Jalur Evakuasi', '100% Laik & Bebas Hambatan', '9/10 APAR laik (90%); 1 koridor ada kursi cadangan', 'Sebagian Sesuai', 'APAR #07 jarum di zona kuning; kursi mengganggu kursi roda', 'Isi ulang APAR #07 & sterilkan jalur evakuasi permanen'],
-                            ['2', 'Deteksi Awal & Aktivasi Kode Merah (Code Red)', '<= 60 detik', '45 detik via pengeras suara', 'Sesuai', 'Suara alarm kurang terdengar di area belakang/TPS', 'Tambah 1 speaker darurat di sayap belakang'],
-                            ['3', 'Pemadaman Awal dengan APAR (Teknik PASS)', 'Padam < 2 menit, aman', '1 menit 35 detik, 100% teknik PASS benar', 'Sesuai', 'Petugas baru sempat ragu arah angin saat menyemprot', 'Tekankan prinsip searah angin pada OJT pegawai baru'],
-                            ['4', 'Evakuasi Pasien, Dokumen & Alkes ke Titik Kumpul', '<= 5 menit', '4 menit 15 detik, semua pasien & staf terabsen', 'Sesuai', 'Koordinator helm merah & kuning sudah sigap', 'Buat daftar absensi cepat permanen di papan titik kumpul']
-                        ]
-                    }
-                ],
-                subs: []
-            },
-            {
-                judul: 'CAPAIAN INDIKATOR SIMULASI & KESIAPSIAGAAN',
-                intro: 'Ringkasan pencapaian target pelaksanaan simulasi dan kelaikan proteksi kebakaran:',
-                orientation: 'landscape',
-                role: 'capaian',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'REALISASI ANGGARAN SIMULASI',
-                intro: 'Rincian penggunaan anggaran BLUD untuk kegiatan simulasi dan pemeliharaan APAR:',
-                orientation: 'landscape',
-                role: 'biaya',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'TINDAK LANJUT PERBAIKAN HASIL DEBRIEFING (PDCA)',
-                intro: 'Seluruh rekomendasi hasil debriefing dituangkan ke dalam rencana perbaikan sistem kedaruratan berikut:',
-                orientation: 'landscape',
-                role: 'rtl',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'PENUTUP',
-                intro: 'Pelaksanaan simulasi dan debriefing Tahun ' + yr + ' membuktikan kesiapan dasar seluruh staf UPTD Puskesmas Jambesari dalam merespons kedaruratan kebakaran dan bencana. Perbaikan minor hasil debriefing diselesaikan dalam 14 hari kerja dan dilaporkan pada Rapat Tinjauan Manajemen.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
-            }
+            { judul: 'CAPAIAN INDIKATOR KESIAPSIAGAAN & SIMULASI', intro: 'Evaluasi capaian target kegiatan simulasi:', orientation: 'landscape', role: 'capaian', tables: [], subs: [] },
+            { judul: 'EVALUASI KETEPATAN (4+1 DIMENSI) DAN KETERLIBATAN LP/LS', intro: 'Evaluasi metode simulasi & sinergi dengan Damkar/BPBD:', orientation: 'landscape', role: 'eval4d', tables: [], subs: [] },
+            { judul: 'HASIL KALKULASI HVA BENCANA & INSPEKSI APAR (SMART TOOL T15)', intro: 'Peringkat risiko bencana hasil Smart Tool T15_HVA_APAR:', orientation: 'landscape', role: 'smarttool', tables: [], subs: [] },
+            { judul: 'REALISASI ANGGARAN SIMULASI', intro: 'Pertanggungjawaban biaya kegiatan simulasi (Dana BLUD):', orientation: 'landscape', role: 'biaya', tables: [], subs: [] },
+            { judul: 'ANALISIS KENDALA, AKAR MASALAH, RTL DAN REALISASI PERBAIKAN', intro: 'Tindak lanjut menyeluruh atas catatan debriefing:', orientation: 'landscape', role: 'rtl', tables: [], subs: [] },
+            { judul: 'PENUTUP', intro: 'Simulasi dan debriefing Tahun ' + yr + ' membuktikan kesiapan tim tanggap darurat UPTD Puskesmas Jambesari, dengan seluruh temuan minor ditindaklanjuti dalam 14 hari kerja.', orientation: 'portrait', role: 'normal', tables: [], subs: [] }
         ],
-        capaianModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 2. Capaian Indikator Kesiapsiagaan & Simulasi Kedaruratan Tahun ' + yr,
-            rows: [
-                { indikator: 'Partisipasi Pegawai dalam Simulasi & Debriefing', satuan: '%', target: 90, realisasi: 94.5, keterangan: '52 dari 55 pegawai mengikuti penuh (3 orang piket jaga IGD)' },
-                { indikator: 'Kelaikan Fungsi APAR Hasil Inspeksi', satuan: '%', target: 100, realisasi: 90, keterangan: '9 dari 10 APAR tekanan normal; 1 APAR segera isi ulang' },
-                { indikator: 'Kecepatan Waktu Evakuasi Total ke Titik Kumpul (Target <= 5 Menit)', satuan: 'Menit', target: 5, realisasi: 4.25, keterangan: '4 menit 15 detik — Memenuhi standar keselamatan' },
-                { indikator: 'Kepatuhan Larangan Merokok di Area Puskesmas (Pemantauan)', satuan: '%', target: 100, realisasi: 100, keterangan: 'Nihil puntung/pelanggaran pada inspeksi area' }
-            ]
-        },
-        biayaModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 3. Realisasi Anggaran Simulasi Kedaruratan & Pengamanan Kebakaran',
-            catatan: 'SPJ lengkap terarsip pada Bendahara BLUD UPTD Puskesmas Jambesari.',
-            rows: [
-                { uraian: 'Isi Ulang APAR Latihan & Bahan Simulasi Api Aman', sumberDana: 'BLUD', pagu: 600000, realisasi: 550000, keterangan: '2 tabung latihan + bahan bakar aman' },
-                { uraian: 'Konsumsi Snack Peserta Simulasi & Instruktur (55 Org)', sumberDana: 'BLUD', pagu: 900000, realisasi: 800000, keterangan: 'Realisasi 52 peserta + 2 instruktur' }
-            ]
-        },
-        rtlModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 4. Matriks Perbaikan Manajemen Kedaruratan & Kebakaran Pasca Debriefing',
-            rows: [
-                { masalah: '1 tabung APAR (#07 Farmasi) jarum tekanan menurun di zona kuning', akarMasalah: 'Usia isi media powder mendekati 12 bulan', rtl: 'Melakukan isi ulang (refill) & uji tekan APAR #07 serta perbarui kartu gantung cek bulanan', pj: 'Koordinator MFK', targetWaktu: '20 Juni ' + yr, statusTL: 'Selesai direfill 18 Juni ' + yr },
-                { masalah: 'Suara alarm Code Red kurang terdengar di area belakang (laundry/TPS)', akarMasalah: 'Hanya tersedia speaker utama di ruang pendaftaran depan', rtl: 'Pemasangan 1 unit speaker tambahan & pengujian jangkauan suara di seluruh ruangan', pj: 'Koordinator MFK & Teknisi', targetWaktu: '26 Juni ' + yr, statusTL: 'Dalam proses pemasangan' },
-                { masalah: 'Kursi tunggu cadangan diletakkan di sudut koridor jalur evakuasi', akarMasalah: 'Belum ada penandaan larangan menaruh barang di koridor samping', rtl: 'Pemindahan kursi ke gudang & pemasangan stiker "Jalur Evakuasi — Bebas Hambatan"', pj: 'Kasubbag TU & PJ MFK', targetWaktu: '15 Juni ' + yr, statusTL: 'Terlaksana 13 Juni ' + yr }
-            ]
-        },
-        fotoModule: { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO SIMULASI KEBAKARAN, EVAKUASI & DEBRIEFING', items: [] },
-        lampirans: []
+        capaianModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 2. Capaian Indikator Simulasi & Kesiapsiagaan', rows: [{ indikator: 'Partisipasi Pegawai dalam Simulasi & Debriefing', satuan: '%', target: 90, realisasi: 94.5, modeBanding: 'gte', keterangan: '52/55 pegawai hadir (3 piket IGD)' }, { indikator: 'Kelaikan Fungsi APAR Hasil Inspeksi', satuan: '%', target: 100, realisasi: 90, modeBanding: 'gte', keterangan: '9/10 laik; 1 direfill 18 Juni' }, { indikator: 'Waktu Evakuasi Total ke Titik Kumpul (<= 5 Menit)', satuan: 'Menit', target: 5, realisasi: 4.25, modeBanding: 'lte', keterangan: '4 menit 15 detik — Memenuhi standar' }] },
+        eval4DModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 4.1 Evaluasi Ketepatan 4+1 Dimensi Simulasi Kedaruratan', rows: buildDefaultEval4DRows({ waktuRencana: 'Jumat siang pukul 13.00–15.30 pasca pelayanan poliklinik', waktuRealisasi: 'Tepat waktu tanpa mengganggu pelayanan pasien IGD' }) },
+        evalLpLsModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 4.2 Evaluasi Keterlibatan LP & LS pada Simulasi Kebakaran/Bencana', rows: [{ unsur: 'Lintas Program: Seluruh Klaster (Tim Helm Merah/Kuning/Putih/Biru)', jenis: 'LP', peranRencana: 'Melaksanakan peran pemadaman, evakuasi, dokumen & alkes', dukunganNyata: '94,5% pegawai berpartisipasi aktif dan disiplin peran', hambatan: '3 pegawai piket IGD belum ikut praktik langsung APAR', masukan: 'Adakan sesi praktik singkat 15 menit bagi petugas piket IGD', rtlTl: 'Terlaksana sesi susulan bagi 3 petugas IGD tanggal 16 Juni' }, { unsur: 'Lintas Sektor: Dinas Pemadam Kebakaran (Damkar) Kab. Bondowoso', jenis: 'LS', peranRencana: 'Instruktur teknik PASS & observer independen debriefing', dukunganNyata: 'Menugaskan 2 instruktur senior & memberi catatan debriefing tajam', hambatan: 'Jadwal padat Damkar membutuhkan pengajuan surat H-14', masukan: 'Lakukan uji alarm & jalur evakuasi mandiri tiap 6 bulan', rtlTl: 'Masuk jadwal pemeliharaan MFK semester II' }] },
+        smartToolModule: { enabled: true, orientation: 'landscape', toolId: 'T15_HVA_APAR', title: 'Tabel 5. Peringkat Risiko Bencana Hazard Vulnerability Assessment / HVA (T15)', summary: 'Prioritas bencana tertinggi: Kebakaran Arus Pendek (58,3% — Risiko Tinggi) diikuti Gempa Bumi (47,2% — Risiko Sedang).', cols: ['No', 'Jenis Ancaman Bencana', 'Prob (0-3)', 'Dampak (0-9)', 'Kesiapan (0-9)', 'Skor HVA (%)', 'Prioritas'], rows: [['1', 'Kebakaran Arus Pendek / Gedung', '2', '7', '5', '44,4%', 'Prioritas 1 (Tinggi)'], ['2', 'Gempa Bumi / Erupsi Gunung Api', '2', '6', '5', '40,7%', 'Prioritas 2 (Sedang)'], ['3', 'Angin Kencang / Pohon Tumbang', '2', '4', '4', '29,6%', 'Prioritas 3 (Sedang)']] },
+        biayaModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 6. Realisasi Anggaran Simulasi Kedaruratan', catatan: 'SPJ lengkap terarsip di Bendahara BLUD.', rows: [{ uraian: 'Isi Ulang APAR Latihan & Bahan Simulasi Api', sumberDana: 'BLUD', pagu: 600000, realisasi: 550000, keterangan: '2 tabung latihan + bahan aman' }, { uraian: 'Konsumsi Snack Peserta & Instruktur (55 Org)', sumberDana: 'BLUD', pagu: 900000, realisasi: 800000, keterangan: 'Realisasi 54 orang' }] },
+        rtlModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 7. Matriks Perbaikan Kedaruratan Pasca Debriefing', rows: [{ masalah: 'APAR #07 tekanan menurun di zona kuning', akarMasalah: 'Masa isi mendekati 12 bulan', rtl: 'Refill & uji tekan APAR #07', realisasiTL: 'Selesai direfill 18 Juni ' + yr, pj: 'Koordinator MFK', targetWaktu: '20 Juni ' + yr, evaluasiTL: 'Tuntas — Jarum zona hijau' }, { masalah: 'Alarm Code Red kurang jelas di area belakang', akarMasalah: 'Hanya ada 1 speaker di area depan', rtl: 'Pasang 1 speaker tambahan di koridor belakang', realisasiTL: 'Dalam proses pengadaan & instalasi teknisi', pj: 'PJ MFK & Teknisi', targetWaktu: '26 Juni ' + yr, evaluasiTL: 'Target uji suara 27 Juni' }] },
+        fotoModule: { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO SIMULASI KEBAKARAN & DEBRIEFING', items: [] },
+        lampiranOptions: { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true },
+        lampirans: [createTaggedLampiran('notulensi', metaInfo), createTaggedLampiran('daftar_hadir', metaInfo), createTaggedLampiran('umpan_balik', metaInfo), createTaggedLampiran('smart_tool', metaInfo)]
     };
 }
 
 function buildPresetLapKhususTPCB() {
     var yr = getDefaultYear();
-    return {
-        catalogId: 'LAP-K1-20',
-        judul: 'PENERIMAAN PEMBINAAN DAN TINDAK LANJUT UMPAN BALIK TPCB DINAS KESEHATAN SEMESTER I TAHUN ' + yr,
-        subjudul: 'Klaster 1 Manajemen & Tim Mutu — Pembinaan Terpadu Dinas Kesehatan Kab. Bondowoso',
-        noAcuan: '400.7/022/430.9.3.15/' + yr,
-        kodeEP: 'Bab I — Standar 1.7, Kriteria 1.7.1 (EP c, d, e, f, g, h)',
-        kodeRDOWS: 'D, W',
+    var metaInfo = {
+        judul: 'PENERIMAAN PEMBINAAN TERPADU & TINDAK LANJUT UMPAN BALIK TPCB DINKES SEMESTER I TAHUN ' + yr,
         periodePelaksanaan: 'Pembinaan: 20 Mei ' + yr + ' | Verifikasi TL: 15 Juni ' + yr,
         lokasi: 'Aula & Ruang Pelayanan UPTD Puskesmas Jambesari',
+        namaPenyusun: 'Anwar Hidayat, Amd.Kep'
+    };
+    return {
+        catalogId: 'LAP-024',
+        judul: metaInfo.judul,
+        subjudul: 'Klaster 1 Manajemen & Tim Mutu — Bab I Standar 1.7 (Kriteria 1.7.1)',
+        noAcuan: '400.7/022/430.9.3.15/' + yr,
+        kodeEP: 'Bab I — Standar 1.7, Kriteria 1.7.1 (EP c–h)',
+        kodeRDOWS: 'D, W',
+        periodePelaksanaan: metaInfo.periodePelaksanaan,
+        lokasi: metaInfo.lokasi,
         klaster: 'Klaster 1 Manajemen & Tim Mutu',
-        sumberDana: 'Non-Anggaran / Operasional Rutin Puskesmas',
-        penyusun: 'Tim Manajemen & Tim Mutu UPTD Puskesmas Jambesari',
+        sumberDana: 'Non-Anggaran / Operasional Rutin',
+        penyusun: 'Tim Manajemen & Tim Mutu Puskesmas',
         jabatanPenyusun: 'Ketua Tim Mutu',
-        alurTanggungJawab: 'Tim Manajemen & Mutu -> Koordinasi PJ Klaster 1–4 & Lintas Klaster -> Pengesahan Kepala Puskesmas -> Pengiriman Laporan Tindak Lanjut ke TPCB Dinas Kesehatan Kab. Bondowoso.',
-        caraIsiHitung: '1. Catat seluruh butir umpan balik tertulis dari surat/berita acara pembinaan TPCB. 2. Hitung % Penyelesaian Rekomendasi TPCB = (Poin Tuntas / Total Poin Rekomendasi) x 100%. 3. Sertakan bukti dokumen hasil perbaikan untuk verifikasi kunjungan berikutnya.',
+        alurTanggungJawab: 'Tim Manajemen & Mutu -> Koordinasi PJ Klaster 1–5 -> Pengesahan Kepala Puskesmas -> Pengiriman Laporan Balasan Tindak Lanjut ke Kepala Dinkes c.q. Ketua TPCB.',
+        caraIsiHitung: 'Gunakan Smart Tool T17_PKP_AUDIT_RTM_TPCB (mode TPCB): % Penyelesaian Umpan Balik TPCB = (Poin Tuntas / Total Poin Umpan Balik) x 100%.',
         buktiD: [
-            { text: 'Surat pemberitahuan jadwal pembinaan & Surat Tugas TPCB Dinkes Kab. Bondowoso', checked: true },
-            { text: 'Undangan internal, Daftar Hadir, Notulensi & Foto pembinaan terpadu TPCB (UDNF)', checked: true },
-            { text: 'Salinan catatan/berita acara umpan balik tertulis dari TPCB Dinkes', checked: true },
-            { text: 'Matriks realisasi tindak lanjut perbaikan Puskesmas beserta bukti pendukungnya', checked: true }
+            { text: 'Surat pemberitahuan jadwal & Surat Tugas TPCB Dinkes Kab. Bondowoso', checked: true },
+            { text: 'UDNF pelaksanaan pembinaan terpadu TPCB + foto kegiatan', checked: true },
+            { text: 'Salinan catatan/berita acara umpan balik tertulis TPCB', checked: true },
+            { text: 'Matriks realisasi tindak lanjut Puskesmas & progres PPS beserta bukti fisik', checked: true }
         ],
         ringkasan: {
-            dasar: 'Menindaklanjuti kunjungan pembinaan terpadu Tim Pembina Cluster Binaan (TPCB) Dinas Kesehatan Kabupaten Bondowoso tanggal 20 Mei ' + yr + ' sebagai bukti pemenuhan Bab I Standar 1.7 Kriteria 1.7.1 KMK 165/2023.',
-            pelaksanaan: 'Pembinaan meliputi pendampingan sinkronisasi RUK/RPK berbasis ILP, verifikasi pencapaian SPM/PPN/CKG, evaluasi pelaporan INM/IKP, serta pemantauan Perencanaan Perbaikan Strategis (PPS) pasca-akreditasi.',
-            sasaran: 'Seluruh 5 klaster layanan (Klaster 1–4 & Lintas Klaster) serta Tim Mutu UPTD Puskesmas Jambesari.',
-            hasil: 'Diterima 5 rekomendasi umpan balik tertulis dari TPCB. Hingga 15 Juni ' + yr + ', sebanyak 5 dari 5 rekomendasi (100%) telah ditindaklanjuti secara terverifikasi dan siap dilaporkan kembali kepada Kepala Dinas Kesehatan melalui TPCB.',
-            kendala: 'Pemutakhiran data ASPAK membutuhkan validasi ulang dari bidang Yankes Dinkes; sinkronisasi kohort CKG dengan data sasaran desa memerlukan konsolidasi lintas klaster.',
-            rtl: 'Pengiriman surat permohonan validasi ASPAK terupdate ke Dinkes; pelaksanaan rapat evaluasi bulanan klaster secara konsisten sebelum jadwal pembinaan TPCB Semester II.',
-            biaya: 'Kegiatan pembinaan dan tindak lanjut dilaksanakan secara terintegrasi dengan operasional rutin tanpa pembiayaan khusus tambahan.'
+            dasar: 'Menindaklanjuti pembinaan terpadu TPCB Dinkes Kab. Bondowoso tanggal 20 Mei ' + yr + ' sesuai KMK 165/2023 Kriteria 1.7.1.',
+            pelaksanaan: 'Pembinaan meliputi pendampingan RUK/RPK ILP, SPM, PPN, Program CKG, INM/IKP & PPS.',
+            sasaran: 'Seluruh 5 klaster layanan & Tim Mutu UPTD Puskesmas Jambesari.',
+            hasil: '5 dari 5 rekomendasi umpan balik TPCB (100%) tuntas ditindaklanjuti dalam 26 hari kalender.',
+            kendala: 'Menunggu validasi akhir 4 sertifikat kalibrasi alkes di portal ASPAK oleh admin Dinkes.',
+            rtl: 'Koordinasi berkala ke Seksi Yankes Primer Dinkes setiap 2 minggu hingga status ASPAK tervalidasi 100%.',
+            biaya: 'Operasional rutin Puskesmas tanpa pembiayaan tambahan.'
         },
         sections: [
-            {
-                judul: 'PENDAHULUAN',
-                intro: 'Pembinaan dan pengawasan terpadu dari Dinas Kesehatan Kabupaten Bondowoso melalui Tim Pembina Cluster Binaan (TPCB) berperan penting dalam menjaga mutu pelayanan, ketercapaian SPM, Program Prioritas Nasional (PPN), Program CKG, serta keberlanjutan PPS di UPTD Puskesmas Jambesari. Laporan ini mendokumentasikan penerimaan pembinaan Semester I Tahun ' + yr + ' beserta bukti penyelesaian seluruh umpan balik TPCB.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
-            },
+            { judul: 'PENDAHULUAN', intro: 'Pembinaan terpadu dari Tim Pembina Cluster Binaan (TPCB) Dinas Kesehatan Kab. Bondowoso menjadi instrumen penguatan mutu, SPM, PPN, CKG, dan PPS sesuai KMK 165/2023 Kriteria 1.7.1.', orientation: 'portrait', role: 'normal', tables: [], subs: [] },
             {
                 judul: 'MATRIKS UMPAN BALIK TPCB DAN REALISASI TINDAK LANJUT',
-                intro: 'Seluruh catatan umpan balik tertulis dari TPCB Dinas Kesehatan Kabupaten Bondowoso telah dibahas pada Lokakarya Mini Bulanan dan ditindaklanjuti sebagai berikut:',
-                orientation: 'landscape',
-                role: 'normal',
-                tables: [
-                    {
-                        judul: 'Tabel 1. Matriks Umpan Balik Pembinaan TPCB Dinkes & Realisasi Tindak Lanjut Puskesmas',
-                        cols: ['No', 'Fokus Pembinaan TPCB', 'Temuan / Catatan Umpan Balik TPCB', 'Rekomendasi Perbaikan', 'Tindak Lanjut Puskesmas', 'Bukti Penyelesaian', 'Status'],
-                        rows: [
-                            ['1', 'Perencanaan (RUK/RPK & ILP)', 'Beberapa KAK kegiatan luar gedung belum mencantumkan integrasi rujukan CKG', 'Mutakhirkan template KAK/Laporan dengan pemetaan CKG & EP akreditasi', 'Revisi seluruh KAK & penerapan aplikasi Laporan Builder terintegrasi CKG', 'Dokumen KAK & Laporan mutakhir', 'Selesai (100%)'],
-                            ['2', 'Mutu (INM, IKP & PPS)', 'Capaian INM Kebersihan Tangan bulan April 79% (< 85%)', 'Lakukan uji coba PDSA terfokus pada Momen 1 & 5', 'Implementasi PDSA handrub meja & audit mingguan PPI -> Juni naik 85,5%', 'Laporan PDSA & grafik tren INM', 'Selesai (100%)'],
-                            ['3', 'Program Prioritas (TBC & Stunting)', 'Cakupan Investigasi Kontak TBC baru 72%', 'Libatkan kader desa & lintas sektor dalam pelacakan kontak serumah', 'Dibahas di Lokmin LS Juni & dijadwalkan IK serentak 9 desa', 'Notulensi Lokmin LS & rekap SITB', 'Selesai (100%)'],
-                            ['4', 'Sarpras & ASPAK (MFK)', 'Update data kalibrasi 4 alkes baru belum diunggah di ASPAK', 'Input sertifikat kalibrasi terbaru & ajukan validasi Dinkes', 'Input ASPAK selesai 28 Mei & surat pengajuan validasi dikirim 2 Juni', 'Tangkapan layar ASPAK & surat', 'Selesai (100%)'],
-                            ['5', 'Pelaporan IKP & Budaya Keselamatan', 'Lakukan sosialisasi ulang alur pelaporan IKP non-punitive ke staf baru', 'Integrasikan materi IKP & SKP pada orientasi/Lokmin Bulanan', 'Sosialisasi SP2KPP dilaksanakan pada Lokmin Bulanan Juni ' + yr, 'UDNF Sosialisasi SP2KPP', 'Selesai (100%)']
-                        ]
-                    }
-                ],
+                intro: 'Seluruh 5 poin umpan balik tertulis TPCB telah ditindaklanjuti dengan bukti objektif:',
+                orientation: 'landscape', role: 'normal',
+                tables: [{
+                    judul: 'Tabel 1. Matriks Umpan Balik TPCB Dinkes & Realisasi Tindak Lanjut Puskesmas',
+                    cols: ['No', 'Fokus Pembinaan', 'Catatan Umpan Balik TPCB', 'Rekomendasi', 'Tindak Lanjut Puskesmas', 'Bukti Penyelesaian', 'Status'],
+                    rows: [
+                        ['1', 'Perencanaan ILP/CKG', 'Integrasikan CKG pada seluruh template laporan', 'Mutakhirkan sistem pelaporan', 'Penerapan Laporan Builder Pro v2.0 berbasis 12 CSV & CKG', 'Dokumen laporan mutakhir', 'Selesai (100%)'],
+                        ['2', 'Mutu (INM & PDSA)', 'Cuci tangan Apr 79% (<85%)', 'Lakukan uji coba PDSA', 'PDSA handrub meja -> Juni naik 85,5%', 'Laporan PDSA & grafik INM', 'Selesai (100%)'],
+                        ['3', 'PPN TBC', 'Cakupan IK TBC baru 72%', 'Libatkan kader & desa di Lokmin LS', 'Kesepakatan IK serentak 9 desa di Lokmin LS Juni', 'Notulensi Lokmin LS & SITB', 'Selesai (100%)'],
+                        ['4', 'ASPAK & Kalibrasi', '4 sertifikat kalibrasi belum diunggah', 'Unggah & ajukan validasi', 'Input ASPAK 28 Mei & surat pengajuan validasi 2 Juni', 'Screenshot ASPAK & surat', 'Selesai (100%)'],
+                        ['5', 'IKP & Budaya KP', 'Sosialisasi ulang SP2KPP ke staf baru', 'Integrasikan ke Lokmin/Orientasi', 'Sosialisasi SP2KPP di Lokmin Juni', 'UDNF Sosialisasi SP2KPP', 'Selesai (100%)']
+                    ]
+                }],
                 subs: []
             },
-            {
-                judul: 'CAPAIAN PENYELESAIAN REKOMENDASI TPCB',
-                intro: 'Rekapitulasi kuantitatif tindak lanjut umpan balik pembinaan TPCB Semester I:',
-                orientation: 'landscape',
-                role: 'capaian',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'RENCANA PEMANTAUAN BERKELANJUTAN (PDCA)',
-                intro: 'Langkah pemeliharaan perbaikan pasca-tindak lanjut TPCB:',
-                orientation: 'landscape',
-                role: 'rtl',
-                tables: [],
-                subs: []
-            },
-            {
-                judul: 'PENUTUP',
-                intro: 'Laporan tindak lanjut umpan balik pembinaan TPCB Semester I Tahun ' + yr + ' ini disampaikan kepada Kepala Dinas Kesehatan Kabupaten Bondowoso c.q. Ketua TPCB sebagai wujud komitmen perbaikan kinerja dan mutu berkelanjutan UPTD Puskesmas Jambesari.',
-                orientation: 'portrait',
-                role: 'normal',
-                tables: [],
-                subs: []
-            }
+            { judul: 'CAPAIAN PENYELESAIAN UMPAN BALIK TPCB', intro: 'Rekapitulasi target vs realisasi penyelesaian rekomendasi:', orientation: 'landscape', role: 'capaian', tables: [], subs: [] },
+            { judul: 'EVALUASI KETEPATAN (4+1 DIMENSI) DAN KETERLIBATAN LP/LS', intro: 'Evaluasi pendampingan TPCB serta koordinasi klaster internal dan Dinkes:', orientation: 'landscape', role: 'eval4d', tables: [], subs: [] },
+            { judul: 'HASIL PEMANTAUAN PROGRES PPS (SMART TOOL T17)', intro: 'Output rekap penyelesaian TPCB & PPS:', orientation: 'landscape', role: 'smarttool', tables: [], subs: [] },
+            { judul: 'REALISASI ANGGARAN', intro: 'Kegiatan tidak memerlukan anggaran khusus tambahan:', orientation: 'landscape', role: 'biaya', tables: [], subs: [] },
+            { judul: 'ANALISIS KENDALA, RTL DAN PEMANTAUAN BERKELANJUTAN', intro: 'Langkah lanjutan pasca pengiriman laporan balasan TPCB:', orientation: 'landscape', role: 'rtl', tables: [], subs: [] },
+            { judul: 'PENUTUP', intro: 'Laporan tindak lanjut ini disampaikan resmi kepada Kepala Dinas Kesehatan Kab. Bondowoso c.q. Ketua TPCB sebagai bukti komitmen perbaikan berkelanjutan UPTD Puskesmas Jambesari.', orientation: 'portrait', role: 'normal', tables: [], subs: [] }
         ],
-        capaianModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 2. Capaian Tindak Lanjut Umpan Balik TPCB Semester I Tahun ' + yr,
-            rows: [
-                { indikator: 'Penyelesaian Rekomendasi Umpan Balik TPCB', satuan: 'Poin', target: 5, realisasi: 5, keterangan: '100% (5 dari 5 rekomendasi) selesai ditindaklanjuti' },
-                { indikator: 'Ketepatan Waktu Pelaporan TL ke Dinkes (Target <= 30 Hari)', satuan: 'Hari', target: 30, realisasi: 26, keterangan: 'Selesai diverifikasi internal dalam 26 hari kalender' },
-                { indikator: 'Keterlibatan PJ Klaster dalam Pembahasan Umpan Balik TPCB', satuan: 'Klaster', target: 5, realisasi: 5, keterangan: 'Seluruh PJ Klaster 1–4 & Lintas Klaster terlibat aktif' }
-            ]
-        },
-        biayaModule: { enabled: false, orientation: 'landscape', judul: 'Tabel Realisasi Anggaran', catatan: '', rows: [] },
-        rtlModule: {
-            enabled: true,
-            orientation: 'landscape',
-            judul: 'Tabel 3. Rencana Pemantauan Berkelanjutan Pasca-Pembinaan TPCB',
-            rows: [
-                { masalah: 'Menunggu persetujuan validasi ASPAK dari admin Dinkes Kab. Bondowoso', akarMasalah: 'Antrean verifikasi berkas kalibrasi Puskesmas se-kabupaten', rtl: 'Koordinasi proaktif ke Seksi Yankes Primer Dinkes setiap 2 minggu hingga status tervalidasi 100%', pj: 'Pengurus Barang / PJ MFK', targetWaktu: '30 Juni ' + yr, statusTL: 'Surat & berkas sudah diterima Dinkes' }
-            ]
-        },
-        fotoModule: { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO PEMBINAAN TPCB & RAPAT TINDAK LANJUT', items: [] },
-        lampirans: []
+        capaianModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 2. Capaian Tindak Lanjut Umpan Balik TPCB Semester I', rows: [{ indikator: 'Penyelesaian Rekomendasi Umpan Balik TPCB', satuan: 'Poin', target: 5, realisasi: 5, modeBanding: 'gte', keterangan: '100% (5/5) tuntas' }, { indikator: 'Ketepatan Waktu Laporan TL (<= 30 Hari)', satuan: 'Hari', target: 30, realisasi: 26, modeBanding: 'lte', keterangan: 'Selesai dalam 26 hari' }] },
+        eval4DModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 4.1 Evaluasi Ketepatan Pelaksanaan Pembinaan & Tindak Lanjut TPCB', rows: buildDefaultEval4DRows({ metodeRencana: 'Desk review dokumen + telusur lapangan oleh TPCB', metodeRealisasi: 'Sangat efektif menemukan celah teknis sebelum re-akreditasi' }) },
+        evalLpLsModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 4.2 Evaluasi Keterlibatan Klaster Internal & TPCB Dinkes', rows: [{ unsur: 'Lintas Program: Seluruh PJ Klaster 1–5 & Tim Mutu', jenis: 'LP', peranRencana: 'Menyiapkan bukti & mengeksekusi perbaikan rekomendasi TPCB', dukunganNyata: 'Seluruh 5 klaster menyelesaikan bukti TL sebelum 15 Juni', hambatan: 'Jadwal verifikasi padat', masukan: 'Lakukan pra-verifikasi internal H-7 sebelum kunjungan TPCB', rtlTl: 'Dijadwalkan pra-verifikasi H-7 pada Semester II' }, { unsur: 'Lintas Sektor: Tim Pembina Cluster Binaan (TPCB) Dinkes', jenis: 'LS', peranRencana: 'Pembinaan terpadu, verifikasi kinerja & pendampingan PPS', dukunganNyata: 'Memberikan catatan tertulis terstruktur & bimbingan PDSA', hambatan: 'Validasi portal ASPAK menunggu antrean kabupaten', masukan: 'Kirim surat permohonan validasi ASPAK kolektif', rtlTl: 'Surat dikirim 2 Juni ' + yr }] },
+        smartToolModule: { enabled: true, orientation: 'landscape', toolId: 'T17_PKP_AUDIT_RTM_TPCB', title: 'Tabel 5. Rekap Penyelesaian TPCB & Progres PPS Akreditasi (T17)', summary: '100% (5/5) rekomendasi TPCB tuntas dalam 26 hari kalender.', cols: ['No', 'Indikator TPCB/PPS', 'Target', 'Realisasi', 'Capaian (%)', 'Status'], rows: [['1', 'Tindak Lanjut Umpan Balik TPCB', '5', '5', '100,0%', 'Tuntas'], ['2', 'Keterlibatan PJ Klaster', '5', '5', '100,0%', 'Tuntas']] },
+        biayaModule: { enabled: false, orientation: 'landscape', judul: 'Tabel 6. Realisasi Anggaran', catatan: 'Non-anggaran khusus.', rows: [] },
+        rtlModule: { enabled: true, orientation: 'landscape', judul: 'Tabel 7. Rencana Pemantauan Pasca Pembinaan TPCB', rows: [{ masalah: 'Menunggu persetujuan akhir validasi ASPAK oleh admin Dinkes', akarMasalah: 'Antrean verifikasi seluruh Puskesmas kabupaten', rtl: 'Koordinasi berkala ke Seksi Yankes Primer Dinkes setiap 2 minggu', realisasiTL: 'Surat & bukti kalibrasi telah diterima Dinkes 2 Juni', pj: 'Pengurus Barang / PJ MFK', targetWaktu: '30 Juni ' + yr, evaluasiTL: 'Dipantau hingga status tervalidasi 100%' }] },
+        fotoModule: { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO PEMBINAAN TPCB & VERIFIKASI TL', items: [] },
+        lampiranOptions: { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true },
+        lampirans: [createTaggedLampiran('notulensi', metaInfo), createTaggedLampiran('daftar_hadir', metaInfo), createTaggedLampiran('umpan_balik', metaInfo), createTaggedLampiran('smart_tool', metaInfo)]
     };
 }
 
 // ==========================================================================
-// STATE UTAMA 3 MODE LAPORAN + AUTO-SAVE LOKAL (LOCALSTORAGE)
+// STATE UTAMA 3 MODE LAPORAN (DEFAULT: babNewPage = true & SEMUA LAMPIRAN AKTIF)
 // ==========================================================================
 
 function createInitialLapState(mode) {
     var meta = DOC_MODE_META[mode] || DOC_MODE_META.kegiatan;
-    var preset = null;
-    if (mode === 'program') preset = buildPresetLapProgCKG();
-    else if (mode === 'khusus') preset = buildPresetLapKhususSimulasi();
-    else preset = buildPresetLapKegKelasBumil();
+    var preset = (mode === 'program')
+        ? buildPresetLapProgCKG()
+        : (mode === 'khusus' ? buildPresetLapKhususSimulasi() : buildPresetLapKegKelasBumil());
 
     var yr = getDefaultYear();
     var defaultNoUrut = mode === 'program' ? '005' : (mode === 'khusus' ? '009' : '012');
@@ -1364,7 +1610,8 @@ function createInitialLapState(mode) {
         alurTanggungJawab: preset.alurTanggungJawab || '',
         caraIsiHitung: preset.caraIsiHitung || '',
         headingStyle: 'bab',
-        // Default: semua elemen aktif kecuali pindah halaman otomatis antar bab
+
+        // DEFAULT v2.0: SEMUA TERPILIH TERMASUK PISAHKAN ANTAR BAB UTAMA
         showCover: true,
         showKop: true,
         showPengesahan: true,
@@ -1372,15 +1619,20 @@ function createInitialLapState(mode) {
         showChecklistEP: true,
         showRingkasan: true,
         showTtdAkhir: true,
-        babNewPage: false,
+        babNewPage: true,
         showFooter: true,
+
         buktiD: preset.buktiD || [],
         ringkasan: preset.ringkasan || { dasar: '', pelaksanaan: '', sasaran: '', hasil: '', kendala: '', rtl: '', biaya: '' },
         sections: preset.sections || [],
         capaianModule: preset.capaianModule || { enabled: true, orientation: 'landscape', judul: '', rows: [] },
+        eval4DModule: preset.eval4DModule || { enabled: true, orientation: 'landscape', judul: 'Tabel 4.1 Evaluasi Ketepatan 4+1 Dimensi', rows: buildDefaultEval4DRows() },
+        evalLpLsModule: preset.evalLpLsModule || { enabled: true, orientation: 'landscape', judul: 'Tabel 4.2 Evaluasi Keterlibatan LP & LS', rows: [] },
+        smartToolModule: preset.smartToolModule || { enabled: true, orientation: 'landscape', toolId: '', title: '', summary: '', cols: [], rows: [] },
         biayaModule: preset.biayaModule || { enabled: true, orientation: 'landscape', judul: '', catatan: '', rows: [] },
         rtlModule: preset.rtlModule || { enabled: true, orientation: 'landscape', judul: '', rows: [] },
         fotoModule: preset.fotoModule || { enabled: true, orientation: 'portrait', cols: '2', judul: 'DOKUMENTASI FOTO KEGIATAN', items: [] },
+        lampiranOptions: preset.lampiranOptions || { notulensi: true, daftar_hadir: true, umpan_balik: true, smart_tool: true },
         lampirans: preset.lampirans || []
     };
 }
@@ -1395,6 +1647,10 @@ function getActiveLap() {
     return laporanStates[currentDocMode] || laporanStates.kegiatan;
 }
 
+// ==========================================================================
+// AUTO-SAVE LOKAL (LOCALSTORAGE)
+// ==========================================================================
+
 function scheduleAutoSave() {
     clearTimeout(autoSaveTimer);
     autoSaveTimer = setTimeout(saveDraftToLocalStorage, 500);
@@ -1403,7 +1659,7 @@ function scheduleAutoSave() {
 function saveDraftToLocalStorage() {
     try {
         var payload = {
-            version: '1.1',
+            version: '2.0',
             savedAt: new Date().toISOString(),
             currentDocMode: currentDocMode,
             currentPaperSize: currentPaperSize,
@@ -1424,11 +1680,9 @@ function saveDraftToLocalStorage() {
             states: laporanStates
         };
 
-        var jsonStr = JSON.stringify(payload);
         try {
-            localStorage.setItem(LOCAL_STORAGE_KEY, jsonStr);
+            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
         } catch (quotaErr) {
-            // Jika penuh karena banyak foto, simpan tanpa dataURL foto agar teks tetap aman
             var slimStates = JSON.parse(JSON.stringify(laporanStates));
             ['kegiatan', 'program', 'khusus'].forEach(function (m) {
                 if (slimStates[m] && slimStates[m].fotoModule && Array.isArray(slimStates[m].fotoModule.items)) {
@@ -1445,11 +1699,9 @@ function saveDraftToLocalStorage() {
         if (stEl) {
             var now = new Date();
             var hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-            stEl.innerHTML = '<i class="fa-solid fa-circle-check"></i> Draf tersimpan otomatis (' + hhmm + ')';
+            stEl.innerHTML = '<i class="fa-solid fa-circle-check"></i> Draf v2.0 tersimpan otomatis (' + hhmm + ')';
         }
-    } catch (e) {
-        // Abaikan jika browser memblokir localStorage (mode privat ketat)
-    }
+    } catch (e) {}
 }
 
 function restoreLocalDraftIfAny() {
@@ -1495,33 +1747,38 @@ function restoreLocalDraftIfAny() {
 }
 
 function resetLocalDraft() {
-    if (!confirm('Kembalikan draf pada mode "' + DOC_MODE_META[currentDocMode].label + '" ke preset bawaan awal?')) return;
+    if (!confirm('Kembalikan draf mode "' + DOC_MODE_META[currentDocMode].label + '" ke preset v2.0 bawaan?')) return;
     laporanStates[currentDocMode] = createInitialLapState(currentDocMode);
     saveDraftToLocalStorage();
     if (typeof loadLapFormFromState === 'function') loadLapFormFromState();
+    if (typeof syncSmartToolsForActiveCatalog === 'function') syncSmartToolsForActiveCatalog();
     if (typeof updatePreview === 'function') updatePreview('kop-cover');
 }
 
 // ==========================================================================
-// INISIALISASI & SWITCHER NAVBAR (MODE, KERTAS, FONT, SPASI, ZOOM, LOGO)
+// INISIALISASI & SWITCHER NAVBAR
 // ==========================================================================
 
 window.addEventListener('DOMContentLoaded', function () {
+    loadLayoutPreferences();
     restoreLocalDraftIfAny();
 
+    applySidebarLayoutState();
+    initWorkspaceSplitter();
     applyPaperSizeStyles(currentPaperSize);
     applyFontStyles();
     applyLineSpacingStyles(currentLineSpacing);
     syncZoomButtonsUI();
     syncDocModeButtonsUI();
 
+    if (typeof initSmartToolsModule === 'function') initSmartToolsModule();
     if (typeof loadLapFormFromState === 'function') loadLapFormFromState();
     if (typeof updatePreview === 'function') updatePreview();
     if (typeof initSidebarFocusTracking === 'function') initSidebarFocusTracking();
     if (typeof initAiAssistantUI === 'function') initAiAssistantUI();
 
-    // Muat Katalog Standar Akreditasi 2-Arah dari assets/standar-akreditasi-laporan-ilp.csv
-    loadStandardCatalogFromAssets();
+    // Muat paralel seluruh 12 CSV relasional (10 + 2)
+    loadAllRelationalCSVsFromAssets();
 
     if (document.fonts && document.fonts.ready) {
         document.fonts.ready.then(function () {
@@ -1552,6 +1809,7 @@ function setDocMode(mode, skipPreviewFocus) {
     scheduleAutoSave();
 
     if (typeof loadLapFormFromState === 'function') loadLapFormFromState();
+    if (typeof syncSmartToolsForActiveCatalog === 'function') syncSmartToolsForActiveCatalog();
     if (typeof updatePreview === 'function') updatePreview(skipPreviewFocus ? null : 'kop-cover');
 }
 
@@ -1559,7 +1817,6 @@ function setPaperSize(sizeKey) {
     if (!PAPER_SIZES[sizeKey]) return;
     currentPaperSize = sizeKey;
     applyPaperSizeStyles(sizeKey);
-
     var buttons = document.querySelectorAll('.paper-btn');
     for (var i = 0; i < buttons.length; i++) {
         buttons[i].classList.toggle('active', buttons[i].getAttribute('data-size') === sizeKey);
@@ -1623,7 +1880,6 @@ function setLineSpacing(val) {
 function applyLineSpacingStyles(val) {
     var sp = LINE_SPACINGS[val] || LINE_SPACINGS['1.15'];
     document.documentElement.style.setProperty('--doc-line-height', sp.css);
-
     var sBtns = document.querySelectorAll('.spacing-btn');
     for (var i = 0; i < sBtns.length; i++) {
         sBtns[i].classList.toggle('active', sBtns[i].getAttribute('data-spacing') === val);
@@ -1664,7 +1920,5 @@ function onIdentityChange(focusTarget) {
 
 function printDocument() {
     if (typeof updatePreview === 'function') updatePreview();
-    requestAnimationFrame(function () {
-        window.print();
-    });
+    requestAnimationFrame(function () { window.print(); });
 }
